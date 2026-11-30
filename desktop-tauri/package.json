@@ -1,0 +1,1 @@
+{"name":"dispatch-command-deck","private":true,"type":"module","scripts":{"build":"vite build","dev":"vite","tauri":"tauri"},"dependencies":{"react":"^19.0.0","react-dom":"^19.0.0"},"devDependencies":{"vite":"^7.0.0","@tauri-apps/cli":"^2.0.0"}}

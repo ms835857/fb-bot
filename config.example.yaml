@@ -1,0 +1,37 @@
+browser:
+  user_data_dir: "./browser_data"
+  headless: false
+  viewport:
+    width: 1366
+    height: 768
+  slow_mo_ms: 120
+  login_wait_sec: 900
+
+delays:
+  min_action_sec: 2.5
+  max_action_sec: 6.0
+  between_steps_sec: 10.0
+
+profile:
+  bio_max_length: 101
+  bio: >
+    Freight Dispatcher for US Owner-Operators: rates, lanes, broker packets. No forced dispatch.
+  work:
+    company: "Independent Freight Dispatch Services"
+    position: "Senior Freight Dispatcher & Carrier Relations"
+    city: "Dallas, Texas"
+    description: >
+      Supporting independent carriers and small fleets with DAT/Truckstop load sourcing,
+      broker credit checks, rate confirmation negotiation, and back-office paperwork.
+  website: ""
+  assets:
+    profile_photo: "./assets/profile_photo.jpg"
+    cover_banner: "./assets/cover_banner.jpg"
+
+cleanup:
+  whitelist_groups: "./keep_groups.txt"
+  whitelist_friends: "./keep_friends.txt"
+  logs:
+    posts: "./logs/cleanup_posts.csv"
+    groups: "./logs/cleanup_groups.csv"
+    friends: "./logs/cleanup_friends.csv"

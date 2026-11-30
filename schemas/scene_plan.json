@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "required": ["version", "workspace", "platform", "audience", "angle", "goal", "total_duration_sec", "aspect_ratio", "fps", "tone", "hook", "cta", "scenes", "caption", "hashtags", "cover_text", "music_note", "ai_label_required"],
+  "properties": {
+    "version": {"type": "string", "enum": ["1.0"]},
+    "workspace": {"type": "string", "enum": ["instagram", "facebook"]},
+    "platform": {"type": "string", "enum": ["reels", "feed", "page"]},
+    "audience": {"type": "string"},
+    "angle": {"type": "string"},
+    "goal": {"type": "string"},
+    "total_duration_sec": {"type": "integer", "minimum": 15, "maximum": 90},
+    "aspect_ratio": {"type": "string", "enum": ["9:16", "16:9", "1:1", "4:5"]},
+    "fps": {"type": "integer"},
+    "tone": {"type": "string"},
+    "hook": {"type": "string"},
+    "cta": {"type": "string"},
+    "scenes": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": ["id", "start", "end", "voiceover", "shot_size", "camera_motion", "subject_action", "environment"],
+        "properties": {
+          "id": {"type": "string"},
+          "start": {"type": "number", "minimum": 0},
+          "end": {"type": "number", "minimum": 0},
+          "beat": {"type": "string"},
+          "voiceover": {"type": "string"},
+          "shot_size": {"type": "string"},
+          "camera_motion": {"type": "string"},
+          "subject_action": {"type": "string"},
+          "environment": {"type": "string"},
+          "lighting": {"type": "string"},
+          "visual_type": {"type": "string", "enum": ["ai_video", "stock", "text_card", "screen_recording"]},
+          "on_screen_text": {"type": "string"},
+          "transition_out": {"type": "string"}
+        }
+      }
+    },
+    "caption": {"type": "string"},
+    "hashtags": {"type": "array", "items": {"type": "string"}, "maxItems": 12},
+    "cover_text": {"type": "string"},
+    "music_note": {"type": "string"},
+    "ai_label_required": {"type": "boolean"}
+  }
+}

@@ -1,0 +1,51 @@
+veo-3.1:
+  display_name: Google Veo 3.1
+  prompt_format: json
+  max_clip_sec: 8
+  allowed_durations: [4, 6, 8]
+  aspect_ratios: ["16:9", "9:16"]
+  native_audio: true
+  dialogue_max_sec: 8
+  negative_prompt: false
+  json_schema: schemas/veo.json
+  notes: Lead with subject and camera. Dialogue uses a quoted line with a lead-in verb.
+
+sora-2:
+  display_name: OpenAI Sora 2
+  prompt_format: storyboard_prose
+  max_clip_sec: 20
+  allowed_durations: [4, 8, 12, 16, 20]
+  sizes: ["720x1280", "1280x720", "1024x1792", "1792x1024", "1080x1920", "1920x1080"]
+  native_audio: true
+  negative_prompt: false
+  notes: Describe framing, depth of field, action beats, lighting, and palette.
+
+kling-2.5-turbo:
+  display_name: Kling 2.5 Turbo
+  prompt_format: five_part
+  max_clip_sec: 5
+  allowed_durations: [5]
+  aspect_ratios: ["9:16", "16:9", "1:1"]
+  native_audio: false
+  negative_prompt: true
+  notes: Subject, action, camera technique, environment, and style.
+
+runway-gen-4:
+  display_name: Runway Gen-4
+  prompt_format: motion_first
+  max_clip_sec: 10
+  allowed_durations: [5, 10]
+  aspect_ratios: ["9:16", "16:9"]
+  native_audio: false
+  negative_prompt: false
+  notes: Describe motion and use a strong reference image.
+
+seedance-2:
+  display_name: Seedance 2.0
+  prompt_format: timed_beat_sheet
+  max_clip_sec: 12
+  allowed_durations: [5, 10, 12]
+  aspect_ratios: ["9:16"]
+  native_audio: true
+  negative_prompt: true
+  notes: One subject, location, and camera verb per beat. Leave caption band clear.

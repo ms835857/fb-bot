@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Review freight-dispatch posts and manage your Facebook cleanup.">
+  <title>Dispatch Desktop</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+  <script src="./instagram.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar" aria-label="Dispatch Desktop" data-app-shell>
+    <a href="#drafts" class="wordmark" aria-label="Dispatch Desktop home">
+      <span class="mark" aria-hidden="true">D</span><span class="wordmark-name">Dispatch <small>Desktop</small></span>
+    </a>
+    <nav class="platform-nav" aria-label="Platforms">
+      <a href="#drafts" id="platform-facebook" aria-label="Facebook" aria-current="true">
+        <span class="platform-icon facebook-icon" aria-hidden="true"></span><span class="platform-name">Facebook</span>
+      </a>
+      <a href="#instagram" id="platform-instagram" aria-label="Instagram">
+        <span class="platform-icon instagram-icon" aria-hidden="true"></span><span class="platform-name">Instagram</span>
+      </a>
+    </nav>
+  </aside>
+  <div class="workspace" data-app-shell>
+    <header class="masthead">
+      <nav class="workspace-nav" id="facebook-nav" aria-label="Facebook tools">
+        <a href="#drafts" aria-current="page">Drafts</a>
+        <a href="#groups">Groups</a>
+        <a href="#cleanup">Cleanup</a>
+        <a href="#settings">Settings</a>
+      </nav>
+      <span class="workspace-title" id="instagram-context" hidden>Instagram</span>
+      <a href="#settings" class="connection" id="provider-badge">AI setup</a>
+    </header>
+    <main class="shell">
+    <div id="message" role="status" aria-live="polite"></div>
+
+    <section id="drafts" data-view="drafts" aria-labelledby="title">
+      <div class="hero">
+        <div><h1 id="title">Post queue</h1><p>Find your next topic, write the draft, and decide what to share.</p></div>
+        <button type="button" class="primary" id="generate" disabled>Generate ideas</button>
+      </div>
+      <div class="section-head section-toolbar">
+        <div><h2>Drafts</h2><p id="draft-count">Loading drafts…</p></div>
+        <button type="button" id="refresh">Refresh</button>
+      </div>
+      <div id="ideas" aria-live="polite"></div>
+      <div id="queue"></div>
+      <details class="panel">
+        <summary>Write a draft</summary>
+        <form id="new-draft">
+          <label>Topic <input name="topic" required maxlength="140"></label>
+          <label>Post text <textarea name="body" rows="5" required maxlength="4000"></textarea></label>
+          <button type="submit">Add to queue</button>
+        </form>
+      </details>
+    </section>
+
+    <section id="instagram" data-view="instagram" aria-labelledby="ig-title" hidden>
+      <div class="hero instagram-hero">
+        <div><h1 id="ig-title">Digital Handyman</h1><p>Instagram workspace for @dev_handyman</p></div>
+        <button class="primary" type="button" id="ig-wake" disabled>Wake up</button>
+      </div>
+      <p id="ig-notice" class="hint" role="status"></p>
+      <div class="section-grid ig-grid">
+        <section class="panel">
+          <h2>Content ideas</h2>
+          <form id="ig-ideas">
+            <label>Service <select name="audience"><option>Portfolio websites</option><option>CV and LinkedIn</option><option>SaaS and automation</option></select></label>
+            <label>Trend or audio notes (optional) <textarea name="reference" rows="3" maxlength="1000" placeholder="Add a trend you saw in Instagram or an audio track you can use."></textarea></label>
+            <button class="primary" type="submit">Generate Instagram ideas</button>
+          </form>
+          <div id="ig-idea-list"></div>
+        </section>
+        <section class="panel">
+          <h2>Publishing</h2>
+          <p class="hint" id="ig-worker-status"></p>
+          <button type="button" id="ig-change-token" hidden>Change token</button>
+          <form id="ig-connect">
+            <label>Instagram publishing token <input name="token" type="password" required maxlength="4096" autocomplete="off" spellcheck="false"></label>
+            <div class="buttons"><button type="submit">Verify and connect</button><button type="button" id="ig-cancel-token" hidden>Cancel</button></div>
+          </form>
+          <p class="hint" id="ig-token-help"><a href="https://developers.facebook.com/apps/2321515375373367/" target="_blank" rel="noopener noreferrer">Get a token in Meta</a> under <strong>API setup with Unified login → Generate access tokens</strong>.</p>
+          <form id="ig-settings">
+            <label>US time zone <select name="timezone"><option value="America/New_York">Eastern</option><option value="America/Chicago">Central</option><option value="America/Denver">Mountain</option><option value="America/Los_Angeles">Pacific</option></select></label>
+            <label>Daily publish time <input type="time" name="post_at" required></label>
+            <button type="submit">Save schedule</button>
+          </form>
+        </section>
+      </div>
+      <div class="section-head section-toolbar ig-queue-head">
+        <div><h2>Instagram post queue</h2><p>Approve the caption and video before publishing.</p></div>
+        <button type="button" id="ig-sample">Load sample Reel</button>
+      </div>
+      <div id="ig-posts"></div>
+      <section class="panel ig-leads-panel">
+        <h2>Lead tracking</h2>
+        <form id="ig-lead">
+          <label>Inquiry or project <input name="inquiry" required maxlength="500"></label>
+          <label>Service <select name="audience"><option>Portfolio websites</option><option>CV and LinkedIn</option><option>SaaS and automation</option></select></label>
+          <label>Source post <select name="post_id"><option value="">Unknown</option></select></label>
+          <button type="submit">Add lead</button>
+        </form>
+        <div id="ig-leads"></div>
+      </section>
+    </section>
+
+    <section id="cleanup" data-view="cleanup" aria-labelledby="cleanup-title" hidden>
+      <div class="page-heading">
+        <h1 id="cleanup-title">Cleanup</h1><p>Choose the friends and groups you want to keep.</p>
+      </div>
+      <div class="section-grid">
+        <section class="panel cleanup" aria-labelledby="review-title">
+          <h2 id="review-title">Keep list</h2>
+          <div class="cleanup-controls">
+            <label>Facebook list
+              <select id="cleanup-kind"><option value="friends">Friends</option><option value="groups">Groups</option></select>
+            </label>
+            <label>Search by name <input id="cleanup-filter" type="search" autocomplete="off"></label>
+            <button type="button" class="primary" id="cleanup-scan">Scan friends</button>
+          </div>
+          <p class="hint" id="cleanup-feedback" role="status" aria-live="polite"></p>
+          <ul class="cleanup-list" id="cleanup-list"></ul>
+        </section>
+        <section id="friend-timer" class="panel cleanup-timer" aria-labelledby="friend-timer-title">
+          <h2 id="friend-timer-title">Friend cleanup timer</h2>
+          <p id="timer-status" class="hint" role="status"></p>
+          <button type="button" id="timer-action">Schedule friend cleanup</button>
+        </section>
+      </div>
+    </section>
+
+    <section id="groups" data-view="groups" aria-labelledby="groups-title" hidden>
+      <div class="page-heading">
+        <h1 id="groups-title">Groups</h1><p>Save posting rules alongside the communities you want to post in.</p>
+      </div>
+      <div class="section-grid group-grid">
+        <section class="panel"><h2>Saved groups</h2><ul id="group-list"></ul></section>
+        <section class="panel">
+          <h2>Add or update a group</h2>
+          <form id="group-form">
+            <label>Group name <input name="name" required maxlength="120"></label>
+            <label>Facebook group URL <input name="url" type="url" required maxlength="500"></label>
+            <label>Posting rules and audience <textarea name="rules" rows="3" required maxlength="1500" placeholder="Dry van owner-operators. Educational posts welcome."></textarea></label>
+            <button class="primary" type="submit">Save group</button>
+          </form>
+        </section>
+      </div>
+    </section>
+
+    <section id="settings" data-view="settings" aria-labelledby="settings-title" hidden>
+      <div class="page-heading"><h1 id="settings-title">Settings</h1></div>
+      <div class="section-toolbar buttons" id="ai-verified-status" hidden>
+        <p id="ai-verified-label" role="status"></p>
+        <button type="button" id="ai-change-key">Change API key</button>
+      </div>
+      <div class="settings-grid">
+        <section class="panel" id="ai-setup-panel">
+          <div class="section-head"><h2>AI provider</h2><a id="provider-key-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get an API key</a></div>
+          <p id="provider" class="hint" role="status"></p>
+          <form id="opencode-key">
+            <label>Provider <select id="ai-provider" name="provider"><option value="gemini">Google Gemini</option><option value="opencode">OpenCode</option></select></label>
+            <label>API key <input name="key" type="password" required maxlength="512" autocomplete="off"></label>
+            <div class="buttons"><button class="primary" type="submit">Test and connect key</button><button type="button" id="ai-cancel-key" hidden>Cancel</button></div>
+          </form>
+          <p class="hint settings-foot">Dispatch saves this key on this laptop for Facebook and Instagram drafts.</p>
+          <p class="hint" id="provider-feedback" role="status"></p>
+        </section>
+        <section class="panel">
+          <h2>Draft settings</h2>
+          <form id="settings-form">
+            <label>Dispatch services and writing style <textarea name="brief" rows="4" required maxlength="4000"></textarea></label>
+            <label>Hours between drafts <input name="hours" type="number" min="0" max="720" required></label>
+            <p class="hint">Use 84 for roughly twice a week or 0 to pause.</p>
+            <p class="hint" id="schedule"></p>
+            <button type="submit">Save settings</button>
+          </form>
+        </section>
+        <section class="panel" id="instagram-settings-link" aria-labelledby="instagram-settings-title">
+          <h2 id="instagram-settings-title">Instagram API</h2>
+          <p class="hint">Connect @dev_handyman from the Publishing panel in the Instagram tab.</p>
+          <a href="#instagram">Open Instagram workspace</a>
+        </section>
+        <section class="panel" id="desktop-settings" aria-labelledby="desktop-settings-title">
+          <h2 id="desktop-settings-title">Desktop scheduler</h2>
+          <p class="hint">The queue, pause state, and next run are saved automatically. After downtime, one overdue batch can run before the normal interval resumes.</p>
+          <label class="toggle-option"><input id="desktop-autostart" type="checkbox" disabled> Start the scheduler when I sign in</label>
+          <p class="hint" id="desktop-status" role="status"></p>
+        </section>
+      </div>
+    </section>
+    </main>
+  </div>
+  <main class="shell" id="local-file-entry" hidden>
+    <div class="hero"><div><h1>Dispatch Desktop</h1><p>Open the running local app to access your workspace.</p></div>
+      <a class="button primary" href="http://127.0.0.1:8765/">Open Dispatch Desktop</a>
+    </div>
+  </main>
+</body>
+</html>

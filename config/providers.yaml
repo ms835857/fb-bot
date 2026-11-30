@@ -1,0 +1,3 @@
+publishers:
+  instagram: src.dashboard.instagram:Instagram
+  facebook-page: src.dashboard.facebook_pages:FacebookPages

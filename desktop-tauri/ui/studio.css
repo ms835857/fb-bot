@@ -1,0 +1,7 @@
+.studio-nav { display:flex; flex-wrap:wrap; gap:.5rem; padding:1rem clamp(1rem,4vw,3rem) 0; }
+.studio-nav button[aria-pressed="true"], .studio button[aria-pressed="true"] { background:#325d8c; }
+.studio .card { margin:1rem 0; }
+.studio textarea { display:block; width:100%; box-sizing:border-box; margin:.4rem 0 .8rem; padding:.6rem; }
+.studio fieldset { display:flex; flex-wrap:wrap; gap:.75rem; margin:0 0 .8rem; }
+.studio pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.pack-path { overflow-wrap:anywhere; }

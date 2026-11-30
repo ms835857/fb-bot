@@ -1,0 +1,23 @@
+[Unit]
+Description=Dispatch Desktop backend
+
+[Service]
+Type=notify
+NotifyAccess=main
+WorkingDirectory=@PROJECT@
+ExecStart=@PYTHON@ -m src.dashboard
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5
+WatchdogSec=30
+CPUQuota=40%
+MemoryHigh=1000M
+MemoryMax=1200M
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+TimeoutStopSec=20
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

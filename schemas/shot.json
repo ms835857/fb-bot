@@ -1,0 +1,29 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Dispatch Shot",
+  "type":"object",
+  "required":["shot_id","scene_id","start","end","duration_sec","shot_size","camera_motion","subject","subject_action","environment"],
+  "properties":{
+    "shot_id":{"type":"string","minLength":1},
+    "scene_id":{"type":"string","minLength":1},
+    "start":{"type":"number","minimum":0},
+    "end":{"type":"number","exclusiveMinimum":0},
+    "duration_sec":{"type":"number","exclusiveMinimum":0},
+    "shot_size":{"type":"string","minLength":1},
+    "angle":{"type":"string"},
+    "lens":{"type":"string"},
+    "depth_of_field":{"type":"string"},
+    "camera_motion":{"type":"string","minLength":1},
+    "subject":{"type":"string","minLength":1},
+    "subject_action":{"type":"string","minLength":1},
+    "environment":{"type":"string","minLength":1},
+    "lighting":{"type":"string"},
+    "palette":{"type":"string"},
+    "audio":{"type":"string"},
+    "dialogue":{"type":["string","null"]},
+    "transition_in":{"type":"string"},
+    "transition_out":{"type":"string"},
+    "negative":{"type":"array","items":{"type":"string"}}
+  },
+  "additionalProperties":false
+}
