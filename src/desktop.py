@@ -32,26 +32,26 @@ def desktop_files() -> tuple[Path, Path]:
     return share / "applications" / DESKTOP_ID, config / "autostart" / DESKTOP_ID
 
 
-def entry(background: bool) -> str:
+def entry(background: bool, *, name="Dispatch Desktop", module="src.desktop", app_id=ICON_NAME) -> str:
     def quote(argument: str) -> str:
         result = argument.replace("%", "%%")
         for character in ('"', "`", "$"):
             result = result.replace(character, "\\" + character)
         return '"' + result + '"'
 
-    command = " ".join(quote(arg) for arg in (sys.executable, "-m", "src.desktop"))
+    command = " ".join(quote(arg) for arg in (sys.executable, "-m", module))
     folder = str(PROJECT_ROOT).replace("\\", "\\\\")
     return "\n".join((
         "[Desktop Entry]",
         "Type=Application",
-        f"Name=Dispatch Desktop{' Scheduler' if background else ''}",
+        f"Name={name}{' Scheduler' if background else ''}",
         "Comment=Manage dispatch posts and scheduled tasks",
         f"Exec={command}{' --background' if background else ''}",
         f"Path={folder}",
         f"Icon={ICON_NAME}",
         "Terminal=false",
         "Categories=Office;",
-        "StartupWMClass=dispatch-desktop",
+        f"StartupWMClass={app_id}",
         "",
     ))
 
@@ -122,11 +122,11 @@ def app_browser() -> str:
     return browser
 
 
-def open_window(url: str, profile: Path) -> None:
+def open_window(url: str, profile: Path, *, app_id=ICON_NAME) -> None:
     profile.mkdir(parents=True, exist_ok=True)
     with (profile.parent / "dispatch-window.log").open("ab") as output:
         browser = subprocess.Popen(
-            [app_browser(), f"--app={url}", f"--user-data-dir={profile}", "--class=dispatch-desktop",
+            [app_browser(), f"--app={url}", f"--user-data-dir={profile}", f"--class={app_id}",
              "--no-first-run", "--no-default-browser-check", "--disable-background-mode"],
             cwd=PROJECT_ROOT, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True,
         )

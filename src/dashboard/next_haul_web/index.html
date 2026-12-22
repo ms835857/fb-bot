@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>NextHaul Facebook</title>
+  <link rel="stylesheet" href="/workspace.css">
+  <script type="module" src="/workspace.js"></script>
+</head>
+<body>
+  <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="icon-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="icon-drafts" viewBox="0 0 24 24"><path d="M12 20H4v-8m2 4 3.5-.5L20 5l-2.5-2.5L7 13l-1 3zM15.5 4.5 18 7"/></symbol>
+    <symbol id="icon-queue" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 4V2m8 2V2M4 9h16m-12 6 2 2 5-5"/></symbol>
+    <symbol id="icon-media" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 16 5-4 4 3 3-4 4 5"/></symbol>
+    <symbol id="icon-operations" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="var(--icon-fill, #211c1a)"/><circle cx="15" cy="17" r="2.5" fill="var(--icon-fill, #211c1a)"/></symbol>
+    <symbol id="icon-history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.6 7M3 6v5h5m4-4v5l3 2"/></symbol>
+    <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="icon-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="icon-left" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol>
+    <symbol id="icon-right" viewBox="0 0 24 24"><path d="m10 5 7 7-7 7"/></symbol>
+    <symbol id="icon-link" viewBox="0 0 24 24"><path d="M9 15l6-6m-7 9H6a4 4 0 0 1 0-8h4m4-4h4a4 4 0 0 1 0 8h-2"/></symbol>
+    <symbol id="icon-backup" viewBox="0 0 24 24"><path d="M4 8h16v11H4zM3 5h18v3H3zm6 7h6"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7z"/></symbol>
+  </svg>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <aside class="sidebar glass-surface" id="desktop-sidebar">
+    <a class="brand" href="#overview"><span class="mark" aria-hidden="true">N</span><span class="brand-copy">NextHaul <small>Facebook workspace</small></span></a>
+    <nav aria-label="Workspace" id="sidebar-navigation">
+      <span class="nav-label">Workspace</span>
+      <a href="#overview" aria-current="location"><svg class="ui-icon" aria-hidden="true"><use href="#icon-overview"></use></svg><span class="nav-text">Overview</span></a>
+      <a href="#drafts"><svg class="ui-icon" aria-hidden="true"><use href="#icon-drafts"></use></svg><span class="nav-text">Composer</span></a>
+      <a href="#queue"><svg class="ui-icon" aria-hidden="true"><use href="#icon-queue"></use></svg><span class="nav-text">Publishing queue</span></a>
+      <a href="#media"><svg class="ui-icon" aria-hidden="true"><use href="#icon-media"></use></svg><span class="nav-text">Media library</span></a>
+      <span class="nav-label">Manage</span>
+      <a href="#operations"><svg class="ui-icon" aria-hidden="true"><use href="#icon-operations"></use></svg><span class="nav-text">Operations</span></a>
+      <a href="#history"><svg class="ui-icon" aria-hidden="true"><use href="#icon-history"></use></svg><span class="nav-text">Dry-run history</span></a>
+    </nav>
+    <div class="sidebar-foot"><span class="status-dot" id="connection-dot"></span><span id="connection-label">Loading workspace</span></div>
+  </aside>
+  <p id="rail-tooltip" class="rail-tooltip" role="tooltip" hidden></p>
+  <dialog id="mobile-navigation" class="mobile-navigation glass-surface" aria-labelledby="mobile-navigation-title">
+    <header><h2 id="mobile-navigation-title">NextHaul</h2><button type="button" class="icon-button" id="mobile-nav-close" aria-label="Close navigation"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></button></header>
+    <nav aria-label="Workspace" id="mobile-nav-links"></nav>
+  </dialog>
+  <div class="workspace">
+    <header class="topbar glass-surface">
+      <div class="breadcrumb"><button type="button" class="icon-button" id="sidebar-toggle" aria-label="Collapse navigation" aria-expanded="true" aria-controls="sidebar-navigation" title="Collapse navigation"><svg class="ui-icon" aria-hidden="true"><use href="#icon-panel"></use></svg></button><span>Workspace</span><span aria-hidden="true">/</span><strong id="current-view">Overview</strong></div>
+      <div class="top-actions">
+        <time class="clock" id="clock"></time>
+        <span class="status-pill"><span class="status-dot"></span><span id="publishing-status">Publishing paused</span></span>
+      </div>
+    </header>
+    <main id="main" tabindex="-1">
+      <section class="workspace-view view-active overview-view" id="overview" data-view="Overview">
+        <header class="hero">
+          <div class="hero-content">
+            <h1>NextHaul <span>Facebook</span></h1>
+            <div class="actions">
+              <a class="button primary" href="#queue" data-show-drafts="review"><svg class="ui-icon" aria-hidden="true"><use href="#icon-queue"></use></svg>Review drafts</a>
+              <a class="button quiet" href="#drafts" id="new-draft">New draft</a>
+            </div>
+          </div>
+        </header>
+        <section class="metrics" aria-label="Workspace status">
+          <a class="metric" href="#queue" data-show-drafts="review"><span class="tile-icon" aria-hidden="true">≡</span><span class="metric-text">Needs review<strong id="review-count">—</strong></span><span class="metric-arrow" aria-hidden="true">↗</span></a>
+          <a class="metric" href="#queue" data-show-drafts="approved"><span class="tile-icon success" aria-hidden="true">✓</span><span class="metric-text">Approved<strong id="approved-count">—</strong></span><span class="metric-arrow" aria-hidden="true">↗</span></a>
+          <a class="metric" href="#queue" data-show-drafts="scheduled"><span class="tile-icon violet" aria-hidden="true">◷</span><span class="metric-text">Scheduled<strong id="scheduled-count">—</strong></span><span class="metric-arrow" aria-hidden="true">↗</span></a>
+        </section>
+        <div class="overview-grid">
+          <section class="panel upcoming-panel" aria-labelledby="upcoming-heading">
+            <header class="panel-header compact-header"><h2 id="upcoming-heading">Next scheduled</h2><a href="#queue" data-show-drafts="scheduled">View schedule</a></header>
+            <ul class="overview-records" id="upcoming-list"></ul>
+          </section>
+          <section class="panel shortcuts-panel" aria-labelledby="shortcuts-heading">
+            <header class="panel-header compact-header"><h2 id="shortcuts-heading">Workspace shortcuts</h2></header>
+            <a class="shortcut" href="#media"><span>Media library</span><small id="overview-media-count">Photos and videos</small><span aria-hidden="true">↗</span></a>
+            <a class="shortcut" href="#operations"><span>Operations</span><small id="overview-connection">Connections and controls</small><span aria-hidden="true">↗</span></a>
+            <a class="shortcut" href="#history"><span>Dry-run history</span><small><span id="run-count">—</span> recent checks</small><span aria-hidden="true">↗</span></a>
+          </section>
+        </div>
+      </section>
+      <p id="status" role="status" class="toast" hidden></p>
+        <section class="workspace-view panel queue-panel" id="queue" data-view="Publishing queue">
+          <header class="panel-header"><span class="tile-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#icon-queue"></use></svg></span><div><h2>Publishing queue</h2><p>Review drafts and track Facebook posts.</p></div></header>
+          <div class="queue-toolbar glass-surface">
+            <div class="filters" role="group" aria-label="Post status">
+              <button type="button" aria-pressed="false" data-filter="all">All</button>
+              <button type="button" aria-pressed="true" data-filter="review">Needs review</button>
+              <button type="button" aria-pressed="false" data-filter="approved">Approved</button>
+              <button type="button" aria-pressed="false" data-filter="scheduled">Scheduled</button>
+              <button type="button" aria-pressed="false" data-filter="published">Published</button>
+              <button type="button" aria-pressed="false" data-filter="attention">Needs attention</button>
+            </div>
+            <div class="queue-fields">
+              <label>Month <select id="queue-month"><option value="all">All months</option></select></label>
+              <label>Search posts <input id="queue-search" type="search" placeholder="Title, caption, or draft #"></label>
+            </div>
+          </div>
+          <div class="queue-summary">
+            <p id="queue-range" class="queue-range" aria-live="polite"></p>
+            <button type="button" id="batch-select" hidden>Select filtered</button>
+            <nav id="queue-pagination" class="queue-pagination" aria-label="Post pages" hidden>
+              <button id="queue-prev" type="button" aria-label="Previous page">Previous</button>
+              <span id="queue-page"></span>
+              <button id="queue-next" type="button" aria-label="Next page">Next</button>
+            </nav>
+          </div>
+          <div class="collection-scroll" id="queue-scroll" role="region" aria-label="Post grid" tabindex="0">
+            <ul class="draft-grid" id="draft-list"></ul>
+          </div>
+          <div class="batch-toolbar glass-surface" id="batch-toolbar" role="group" aria-label="Selected posts" hidden>
+            <span id="batch-count" aria-live="polite"></span>
+            <button type="button" id="batch-clear" hidden>Clear selection</button>
+            <button type="button" class="primary" id="batch-approve" hidden>Approve selected</button>
+            <button type="button" class="primary" id="batch-plan" hidden>Plan daily schedule</button>
+            <button type="button" class="primary" id="batch-submit" hidden>Submit selected schedules</button>
+          </div>
+          <dialog id="post-review" class="post-review review-layout" aria-labelledby="post-review-title">
+            <header class="post-review-header glass-surface">
+              <h2 id="post-review-title">Review post</h2>
+              <button id="post-review-close" type="button" aria-label="Close post review" autofocus>Close</button>
+            </header>
+            <div id="post-review-content"></div>
+            <footer class="post-review-footer glass-surface">
+              <button id="post-review-prev" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-left"></use></svg>Previous post</button>
+              <span id="post-review-position"></span>
+              <button id="post-review-next" type="button">Next post<svg class="ui-icon" aria-hidden="true"><use href="#icon-right"></use></svg></button>
+            </footer>
+          </dialog>
+          <dialog id="batch-dialog" class="post-review" aria-labelledby="batch-title">
+            <header class="post-review-header glass-surface">
+              <h2 id="batch-title"></h2>
+              <button id="batch-close" type="button">Close</button>
+            </header>
+            <div id="batch-content"></div>
+          </dialog>
+        </section>
+        <section class="panel workspace-view" id="drafts" data-view="Composer">
+          <header class="panel-header"><span class="tile-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#icon-drafts"></use></svg></span><div><h2 id="composer-title">Compose a draft</h2><p>Write a caption and attach media for review.</p></div></header>
+          <form id="draft-form">
+            <label>Internal title <input name="title" maxlength="140" placeholder="e.g. Owner-operator dispatch support" required></label>
+            <label>Facebook caption <textarea name="caption" rows="5" maxlength="4000" aria-describedby="caption-count" placeholder="Write the post you want to review…" required></textarea></label>
+            <span class="caption-count" id="caption-count">0 / 4,000</span>
+            <label>Attachment <select id="attachment" name="asset_id"><option value="">No attachment</option></select></label>
+            <div id="attachment-preview" hidden></div>
+            <label>Planned date (optional) <input type="date" name="planned_on"></label>
+            <div class="form-footer"><button class="primary" type="submit" id="draft-submit">Save draft</button><button id="cancel-edit" type="button" hidden>Cancel edit</button></div>
+          </form>
+        </section>
+        <section class="workspace-view panel media-view" id="media" data-view="Media library">
+          <header class="panel-header"><span class="tile-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#icon-media"></use></svg></span><div><h2>Media library</h2><p>Browse or add photos and videos for NextHaul.</p></div></header>
+          <div class="media-toolbar">
+            <div class="queue-fields">
+              <label>Type <select id="media-type"><option value="all">All media</option><option value="image">Photos</option><option value="video">Videos</option></select></label>
+              <label>Search media <input id="media-search" type="search" placeholder="File name"></label>
+            </div>
+            <button id="media-upload-toggle" type="button" class="primary" aria-expanded="false" aria-controls="media-form">Add media</button>
+          </div>
+          <form id="media-form" hidden>
+            <label class="file-field">Choose a JPEG, PNG, or MP4 up to 64 MiB <input type="file" name="file" accept="image/png,image/jpeg,video/mp4" required></label>
+            <button type="submit">Upload file</button>
+          </form>
+          <p id="media-count" class="queue-range" aria-live="polite"></p>
+          <div class="collection-scroll" id="media-scroll" role="region" aria-label="Media grid" tabindex="0">
+            <ul class="media-grid" id="asset-list"></ul>
+          </div>
+          <dialog id="media-preview" class="post-review" aria-labelledby="media-preview-title">
+            <header class="post-review-header glass-surface">
+              <h2 id="media-preview-title"></h2>
+              <button id="media-preview-close" type="button" autofocus>Close</button>
+            </header>
+            <div id="media-preview-content"></div>
+            <footer class="post-review-footer media-preview-footer">
+              <a id="media-open-file" class="button" target="_blank" rel="noopener noreferrer">Open file</a>
+              <button id="media-use" type="button" class="primary">Use in composer</button>
+            </footer>
+          </dialog>
+        </section>
+        <section class="workspace-view operations-view" id="operations" data-view="Operations">
+          <header class="section-heading"><h2>Operations</h2><p>Manage the NextHaul Page connection, publishing controls, and backups.</p></header>
+          <div class="operations-grid">
+            <a class="operation-card" href="#connection"><span class="tile-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#icon-link"></use></svg></span><strong>Meta connection</strong><small>Verify the Facebook Page.</small><span aria-hidden="true">↗</span></a>
+            <a class="operation-card" href="#publishing-connection"><span class="tile-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#icon-link"></use></svg></span><strong>Publishing connection</strong><small>Check or replace the saved Page token.</small><span aria-hidden="true">↗</span></a>
+            <a class="operation-card" href="#controls"><span class="tile-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#icon-operations"></use></svg></span><strong>Publishing controls</strong><small>Manage pause and dry-run settings.</small><span aria-hidden="true">↗</span></a>
+            <a class="operation-card" href="#backups"><span class="tile-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#icon-backup"></use></svg></span><strong>Backup and recovery</strong><small>Create a backup or test a restore.</small><span aria-hidden="true">↗</span></a>
+          </div>
+          <details class="pilot-links">
+            <summary>Publishing tests</summary>
+            <div class="actions">
+              <a class="button" href="#live-test" id="live-nav" hidden>Text test</a>
+              <a class="button" href="#scheduled-test" id="schedule-nav" hidden>PC-off scheduling test</a>
+              <a class="button" href="#photo-test">Photo test</a>
+              <a class="button" href="#reel-test">Facebook Reel test</a>
+            </div>
+          </details>
+        </section>
+        <section class="panel workspace-view operation-detail" id="connection" data-view="Meta connection">
+          <header class="panel-header"><span class="tile-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#icon-link"></use></svg></span><div><h2>Meta connection</h2><p>Verify the NextHaul Facebook Page in read-only mode.</p></div></header>
+          <div class="connection-summary" id="meta-summary" hidden>
+            <strong id="meta-name"></strong>
+            <small id="meta-verification"></small>
+            <button type="button" id="meta-recheck">Recheck Page</button>
+          </div>
+          <form id="meta-form" method="post" action="/api/next-haul/meta/connect" autocomplete="off">
+            <p class="connection-help">Use a <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noopener noreferrer">Graph API Explorer</a> user token with <code>pages_show_list</code> and <code>pages_read_engagement</code>.</p>
+            <div class="connection-fields">
+              <label>Page asset ID <input name="page_id" inputmode="numeric" pattern="[0-9]{1,30}" required></label>
+              <label>Graph API version <input name="version" value="v27.0" pattern="v[0-9]{1,3}\.0" required></label>
+            </div>
+            <label>Facebook user access token <input name="token" type="password" autocomplete="off" spellcheck="false" maxlength="4098" required></label>
+            <button type="submit">Verify and connect</button>
+          </form>
+        </section>
+        <section class="panel workspace-view operation-detail" id="publishing-connection" data-view="Publishing connection">
+          <header class="panel-header"><span class="tile-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#icon-link"></use></svg></span><div><h2>Publishing connection</h2><p>Save a reusable publishing token for the verified NextHaul Page.</p></div></header>
+          <div class="connection-summary" id="publishing-summary" hidden>
+            <strong id="publishing-page"></strong>
+            <small id="publishing-expiration"></small>
+            <small id="publishing-data-expiration" hidden></small>
+            <p id="publishing-health" role="status"></p>
+            <button type="button" id="publishing-health-check">Check connection</button>
+          </div>
+          <p id="publishing-prerequisite" class="connection-help">Verify the read-only Meta connection first.</p>
+          <form id="publishing-form" method="post" action="/api/next-haul/meta/publishing" autocomplete="off" hidden>
+            <p class="connection-help">Use the App ID and App Secret from Meta App settings → Basic, and a fresh publishing-enabled Explorer User Token. The app keeps only the verified Page token.</p>
+            <label>Meta App ID <input name="app_id" inputmode="numeric" pattern="[0-9]{1,30}" required></label>
+            <label>Meta App Secret <input name="app_secret" type="password" autocomplete="off" maxlength="128" required></label>
+            <label>Explorer User Token <input name="token" type="password" autocomplete="off" maxlength="4098" required></label>
+            <button type="submit" id="publishing-submit">Save publishing connection</button>
+          </form>
+        </section>
+        <section class="panel workspace-view operation-detail" id="controls" data-view="Publishing controls">
+          <header class="panel-header"><span class="tile-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#icon-operations"></use></svg></span><div><h2>Publishing controls</h2><p>Set the pause and dry-run controls for this workspace.</p></div></header>
+          <form id="control-form">
+            <label class="switch-row"><span>Pause NextHaul publishing</span><input type="checkbox" name="paused" checked></label>
+            <label class="switch-row"><span>Allow local dry runs</span><input type="checkbox" name="dry_run" checked></label>
+            <button type="submit">Save controls</button>
+          </form>
+        </section>
+        <section class="panel workspace-view operation-detail" id="backups" data-view="Backup and recovery">
+          <header class="panel-header"><span class="tile-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#icon-backup"></use></svg></span><div><h2>Backup and recovery</h2><p>Copy NextHaul drafts, publishing history, and media to a private local backup.</p></div></header>
+          <p id="backup-status" class="connection-help"></p>
+          <div class="actions">
+            <button type="button" id="backup-create">Create backup</button>
+            <button type="button" id="backup-rehearse" hidden>Test restore</button>
+          </div>
+        </section>
+        <section class="panel workspace-view operation-detail" id="live-test" data-view="Text test" hidden>
+          <header class="panel-header"><span class="tile-icon" aria-hidden="true">↗</span><div><h2>Approved live test</h2><p id="pilot-status"></p></div></header>
+          <p class="caption" id="pilot-caption"></p>
+          <p><a id="pilot-link" target="_blank" rel="noopener noreferrer" hidden>Open verified Facebook post</a></p>
+          <form id="pilot-form" method="post" action="/api/next-haul/meta/text-test" autocomplete="off" hidden>
+            <label>Explorer user token with publishing permission <input name="token" type="password" autocomplete="off" maxlength="4098" required></label>
+            <p class="connection-help saved-token-hint" hidden>Using the saved NextHaul publishing connection.</p>
+            <button type="submit" class="primary" id="pilot-submit">Verify permissions and publish once</button>
+          </form>
+        </section>
+        <section class="panel workspace-view operation-detail" id="scheduled-test" data-view="PC-off scheduling test" hidden>
+          <header class="panel-header"><span class="tile-icon" aria-hidden="true">◷</span><div><h2>PC-off scheduling test</h2><p id="schedule-status"></p></div></header>
+          <p class="caption" id="schedule-caption"></p>
+          <p id="schedule-details" hidden></p>
+          <p><a id="schedule-link" target="_blank" rel="noopener noreferrer" hidden>Open verified Facebook post</a></p>
+          <form id="schedule-form" method="post" action="/api/next-haul/meta/schedule-test" autocomplete="off" hidden>
+            <label id="schedule-time-label">Publish date and time (PKT) <input name="scheduled_local" type="datetime-local" required></label>
+            <label>Explorer user token with publishing permission <input name="token" type="password" autocomplete="off" maxlength="4098" required></label>
+            <p class="connection-help saved-token-hint" hidden>Using the saved NextHaul publishing connection.</p>
+            <button type="submit" class="primary" id="schedule-submit">Approve and schedule once</button>
+          </form>
+        </section>
+        <section class="panel workspace-view operation-detail" id="photo-test" data-view="Photo test">
+          <header class="panel-header"><span class="tile-icon" aria-hidden="true">▧</span><div><h2>Photo test</h2><p id="photo-status">Choose an approved draft with one JPEG or PNG up to 10 MB.</p></div></header>
+          <form id="photo-stage" method="post" action="/api/next-haul/meta/photo-test/stage">
+            <label>Approved photo draft <select name="draft_id" required><option value="">Choose a draft</option></select></label>
+            <button type="submit">Stage photo for review</button>
+          </form>
+          <div id="photo-preview" hidden>
+            <img id="photo-image" class="photo-preview" alt="Photo selected for the NextHaul test">
+            <p class="caption" id="photo-caption"></p>
+            <p id="photo-scheduled-time" hidden></p>
+            <p><a id="photo-link" target="_blank" rel="noopener noreferrer" hidden>Open verified Facebook photo post</a></p>
+          </div>
+          <form id="photo-form" method="post" action="/api/next-haul/meta/photo-test" autocomplete="off" hidden>
+            <label>Explorer user token with publishing permission <input name="token" type="password" autocomplete="off" maxlength="4098" required></label>
+            <p class="connection-help saved-token-hint" hidden>Using the saved NextHaul publishing connection.</p>
+            <label class="check" id="photo-confirm-label"><input type="checkbox" name="confirmed" required> I have permission to use this image and approve this post on NextHaul.</label>
+            <button type="submit" class="primary" id="photo-submit">Publish photo once</button>
+          </form>
+        </section>
+        <section class="panel workspace-view operation-detail" id="reel-test" data-view="Facebook Reel test">
+          <header class="panel-header"><span class="tile-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#icon-play"></use></svg></span><div><h2>Facebook Reel test</h2><p id="reel-status">Choose an approved draft with a 9:16 MP4.</p></div></header>
+          <form id="reel-stage" method="post" action="/api/next-haul/meta/reel-test/stage">
+            <label>Approved Reel draft <select name="draft_id" required><option value="">Choose a draft</option></select></label>
+            <button type="submit">Stage Reel for review</button>
+          </form>
+          <div id="reel-preview" hidden>
+            <video id="reel-video" class="photo-preview" controls preload="metadata" playsinline></video>
+            <p id="reel-details"></p>
+            <p class="caption" id="reel-caption"></p>
+            <p><a id="reel-link" target="_blank" rel="noopener noreferrer" hidden>Open verified Facebook Reel</a></p>
+          </div>
+          <form id="reel-form" method="post" action="/api/next-haul/meta/reel-test" autocomplete="off" hidden>
+            <label>Explorer user token with publishing permission <input name="token" type="password" autocomplete="off" maxlength="4098" required></label>
+            <p class="connection-help saved-token-hint" hidden>Using the saved NextHaul publishing connection.</p>
+            <label class="check" id="reel-confirm-label"><input type="checkbox" name="confirmed" required> I have permission to use this clip and approve posting it publicly as a Reel on NextHaul Facebook.</label>
+            <button type="submit" class="primary" id="reel-submit">Publish Reel once</button>
+          </form>
+        </section>
+        <section class="panel history workspace-view" id="history" data-view="Dry-run history">
+          <header class="panel-header"><span class="tile-icon violet" aria-hidden="true">◷</span><div><h2>Dry-run history</h2><p>Local checks for approved drafts.</p></div></header>
+          <ul class="records" id="run-list"></ul>
+        </section>
+    </main>
+  </div>
+</body>
+</html>
