@@ -10,8 +10,6 @@ from .browser import get_browser_context, human_pause
 from .steps import (
     auth_check,
     bio_and_intro,
-    cleanup_friends,
-    cleanup_groups,
     cleanup_posts,
     dry_run,
     media_upload,
@@ -82,16 +80,6 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Archive or hide posts from the profile via Activity Log (hard cap 25/run).",
     )
-    actions.add_argument(
-        "--clean-groups",
-        action="store_true",
-        help="Leave non-whitelisted groups (hard cap 15/run).",
-    )
-    actions.add_argument(
-        "--clean-friends",
-        action="store_true",
-        help="Unfriend non-whitelisted profiles (hard cap 15/run).",
-    )
     parser.add_argument(
         "--setup-profile",
         action="store_true",
@@ -134,15 +122,7 @@ def run_step(name: str, page: Any, config: dict[str, Any]) -> bool:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    cleanup_tasks = [
-        name
-        for name, flag in (
-            ("posts", args.clean_posts),
-            ("groups", args.clean_groups),
-            ("friends", args.clean_friends),
-        )
-        if flag
-    ]
+    cleanup_tasks = ["posts"] if args.clean_posts else []
     if not args.dry_run and not args.step and not cleanup_tasks and not args.setup_profile:
         parser.error("provide --step, --setup-profile, a --clean-* flag, or --dry-run")
     if args.setup_profile and cleanup_tasks:
@@ -167,8 +147,6 @@ def main(argv: list[str] | None = None) -> int:
         if cleanup_tasks:
             runners = {
                 "posts": cleanup_posts.run,
-                "groups": cleanup_groups.run,
-                "friends": cleanup_friends.run,
             }
             return 0 if runners[cleanup_tasks[0]](page, config, args.limit, args.dry_run) else 1
         if args.setup_profile:

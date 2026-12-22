@@ -29,9 +29,5 @@ profile:
     cover_banner: "./assets/cover_banner.jpg"
 
 cleanup:
-  whitelist_groups: "./keep_groups.txt"
-  whitelist_friends: "./keep_friends.txt"
   logs:
     posts: "./logs/cleanup_posts.csv"
-    groups: "./logs/cleanup_groups.csv"
-    friends: "./logs/cleanup_friends.csv"

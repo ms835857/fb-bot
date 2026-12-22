@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Review freight-dispatch posts and manage your Facebook cleanup.">
+  <meta name="description" content="Review and publish freight-dispatch posts across Facebook and Instagram.">
   <title>Dispatch Desktop</title>
   <link rel="stylesheet" href="./style.css">
   <script src="./app.js" defer></script>
@@ -28,15 +28,26 @@
       <nav class="workspace-nav" id="facebook-nav" aria-label="Facebook tools">
         <a href="#drafts" aria-current="page">Drafts</a>
         <a href="#groups">Groups</a>
-        <a href="#cleanup">Cleanup</a>
-        <a href="#settings">Settings</a>
+        <a href="#settings">Settings</a><a href="#journal">Post journal</a>
       </nav>
       <span class="workspace-title" id="instagram-context" hidden>Instagram</span>
+      <label class="master-switch"><input type="checkbox" id="dry-run-toggle"> Dry-run mode</label>
+      <label class="master-switch"><input type="checkbox" id="automation-master" role="switch"> Automation Master
+        <small id="master-status" role="status">Checking…</small></label>
+      <div class="browser-companion" aria-label="Browser Companion">
+        <span>Browser Companion</span>
+        <button type="button" data-browser-open="facebook">Open Facebook</button>
+        <span data-browser-state="facebook">Checking…</span>
+        <button type="button" data-browser-open="instagram">Open Instagram</button>
+        <span data-browser-state="instagram">Checking…</span>
+      </div>
       <a href="#settings" class="connection" id="provider-badge">AI setup</a>
     </header>
     <main class="shell">
     <div id="message" role="status" aria-live="polite"></div>
+    <dialog id="guided-post"><h2>Finish in Facebook</h2><p id="guided-group"></p><p id="guided-warnings" role="status"></p><p>Paste the text and attach media in the open browser window, click Post in Facebook, then confirm below.</p><textarea id="guided-text" readonly rows="7"></textarea><div class="buttons"><button type="button" id="guided-copy">Copy post text</button><button type="button" id="guided-published">Mark as Published</button><button type="button" id="guided-pending">Pending Group Admin Approval</button><button type="button" id="guided-close">Close</button></div><label>Facebook post URL (optional)<input id="guided-url" type="url"></label><p id="guided-note" role="status"></p></dialog>
 
+    <section id="journal" data-view="journal" hidden><div class="hero"><div><h1>Post journal</h1><p>Recorded publications and dry-run checks.</p></div></div><label>Search<input id="journal-search" type="search"></label><button id="journal-export" type="button">Export JSON</button><div id="journal-list"></div><h2>Dry-run checks</h2><div id="dry-run-list"></div></section>
     <section id="drafts" data-view="drafts" aria-labelledby="title">
       <div class="hero">
         <div><h1 id="title">Post queue</h1><p>Find your next topic, write the draft, and decide what to share.</p></div>
@@ -46,6 +57,12 @@
         <div><h2>Drafts</h2><p id="draft-count">Loading drafts…</p></div>
         <button type="button" id="refresh">Refresh</button>
       </div>
+<section class="panel content-lab" data-lab="facebook">
+<h2>Facebook group Content Lab</h2><p>Save an idea and create a draft tailored to this workspace.</p>
+<form data-lab-create><label>Niche<input name="niche" required maxlength="100"></label><label>Idea title<input name="title" required maxlength="140"></label><label>Opening hook<input name="hook" required maxlength="120"></label><label>Angle<textarea name="angle" required maxlength="1000"></textarea></label><button>Save idea</button></form>
+<form data-lab-draft><label>Saved idea<select name="idea_id" required></select></label><label>Target group<select name="group_id" required></select></label>
+<div class="buttons"><button>Generate draft</button><button type="button" data-lab-refresh>Refresh ideas</button><label>Rating<select name="rating"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label><button type="button" data-lab-rate>Save rating</button><button type="button" data-lab-archive>Archive idea</button></div></form>
+<p data-lab-note role="status"></p><div data-lab-result></div></section>
       <div id="ideas" aria-live="polite"></div>
       <div id="queue"></div>
       <details class="panel">
@@ -63,7 +80,13 @@
         <div><h1 id="ig-title">Digital Handyman</h1><p>Instagram workspace for @dev_handyman</p></div>
         <button class="primary" type="button" id="ig-wake" disabled>Wake up</button>
       </div>
-      <p id="ig-notice" class="hint" role="status"></p>
+      <p id="ig-notice" class="hint" role="status"></p><section class="panel"><h2>Audio advice</h2><p>Confirm track availability in the Instagram mobile app before final approval.</p><form id="lab-audio"><label>Search Instagram audio<input name="search" maxlength="120"></label><button>Load Instagram audio</button></form><div id="lab-audio-results"></div><p id="lab-audio-note" role="status"></p></section>
+<section class="panel content-lab" data-lab="instagram">
+<h2>Instagram Reel Content Lab</h2><p>Save an idea and create a draft tailored to this workspace.</p>
+<form data-lab-create><label>Niche<input name="niche" required maxlength="100"></label><label>Idea title<input name="title" required maxlength="140"></label><label>Opening hook<input name="hook" required maxlength="120"></label><label>Angle<textarea name="angle" required maxlength="1000"></textarea></label><button>Save idea</button></form>
+<form data-lab-draft><label>Saved idea<select name="idea_id" required></select></label>
+<div class="buttons"><button>Generate draft</button><button type="button" data-lab-refresh>Refresh ideas</button><label>Rating<select name="rating"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label><button type="button" data-lab-rate>Save rating</button><button type="button" data-lab-archive>Archive idea</button></div></form>
+<p data-lab-note role="status"></p><div data-lab-result></div></section>
       <div class="section-grid ig-grid">
         <section class="panel">
           <h2>Content ideas</h2>
@@ -82,7 +105,7 @@
             <label>Instagram publishing token <input name="token" type="password" required maxlength="4096" autocomplete="off" spellcheck="false"></label>
             <div class="buttons"><button type="submit">Verify and connect</button><button type="button" id="ig-cancel-token" hidden>Cancel</button></div>
           </form>
-          <p class="hint" id="ig-token-help"><a href="https://developers.facebook.com/apps/2321515375373367/" target="_blank" rel="noopener noreferrer">Get a token in Meta</a> under <strong>API setup with Unified login → Generate access tokens</strong>.</p>
+          <p class="hint" id="ig-token-help"><a href="https://developers.facebook.com/apps/4644920059088593/use_cases/customize/Unified-Login-API-Setup/?business_id=842621269674416&amp;use_case_enum=INSTAGRAM_BUSINESS" target="_blank" rel="noopener noreferrer">Get a token in Meta</a> under <strong>API setup with Unified login → Generate access tokens</strong>.</p>
           <form id="ig-settings">
             <label>US time zone <select name="timezone"><option value="America/New_York">Eastern</option><option value="America/Chicago">Central</option><option value="America/Denver">Mountain</option><option value="America/Los_Angeles">Pacific</option></select></label>
             <label>Daily publish time <input type="time" name="post_at" required></label>
@@ -107,31 +130,6 @@
       </section>
     </section>
 
-    <section id="cleanup" data-view="cleanup" aria-labelledby="cleanup-title" hidden>
-      <div class="page-heading">
-        <h1 id="cleanup-title">Cleanup</h1><p>Choose the friends and groups you want to keep.</p>
-      </div>
-      <div class="section-grid">
-        <section class="panel cleanup" aria-labelledby="review-title">
-          <h2 id="review-title">Keep list</h2>
-          <div class="cleanup-controls">
-            <label>Facebook list
-              <select id="cleanup-kind"><option value="friends">Friends</option><option value="groups">Groups</option></select>
-            </label>
-            <label>Search by name <input id="cleanup-filter" type="search" autocomplete="off"></label>
-            <button type="button" class="primary" id="cleanup-scan">Scan friends</button>
-          </div>
-          <p class="hint" id="cleanup-feedback" role="status" aria-live="polite"></p>
-          <ul class="cleanup-list" id="cleanup-list"></ul>
-        </section>
-        <section id="friend-timer" class="panel cleanup-timer" aria-labelledby="friend-timer-title">
-          <h2 id="friend-timer-title">Friend cleanup timer</h2>
-          <p id="timer-status" class="hint" role="status"></p>
-          <button type="button" id="timer-action">Schedule friend cleanup</button>
-        </section>
-      </div>
-    </section>
-
     <section id="groups" data-view="groups" aria-labelledby="groups-title" hidden>
       <div class="page-heading">
         <h1 id="groups-title">Groups</h1><p>Save posting rules alongside the communities you want to post in.</p>
@@ -143,7 +141,7 @@
           <form id="group-form">
             <label>Group name <input name="name" required maxlength="120"></label>
             <label>Facebook group URL <input name="url" type="url" required maxlength="500"></label>
-            <label>Posting rules and audience <textarea name="rules" rows="3" required maxlength="1500" placeholder="Dry van owner-operators. Educational posts welcome."></textarea></label>
+            <label>Audience<input name="audience" maxlength="500"></label><label>Tone<input name="tone" maxlength="200" placeholder="Conversational and helpful"></label><label>Posting rules and audience <textarea name="rules" rows="3" required maxlength="1500" placeholder="Dry van owner-operators. Educational posts welcome."></textarea></label>
             <button class="primary" type="submit">Save group</button>
           </form>
         </section>

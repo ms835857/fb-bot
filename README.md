@@ -71,30 +71,22 @@ python -m src.main --setup-profile --step privacy
 
 `profile_photo` / `cover_photo` should point to a natural portrait and a plain scenic or highway image with no logos, phone numbers, or promotional text. `bio` is enforced at 101 chars or fewer. `intro_details` sets one understated work entry, Current City and Hometown, and attempts to hide birthday/relationship/contact from public view. `privacy_check` controls future-post audience (`Friends` or `Public`) and restricts timeline posts/tags to `Only Me`. Each step pauses 10–20 seconds and saves a screenshot in `./screenshots/` for verification. Use `--dry-run` with any step to inspect selectors without changes.
 
-## Cleanup workflow
-
-Cleanup tasks are deliberately separate and capped. Never combine them in one run.
+## Legacy post cleanup
 
 ```bash
 python -m src.main --clean-posts --dry-run --limit 25
-python -m src.main --clean-groups --dry-run --limit 15
-python -m src.main --clean-friends --dry-run --limit 15
 python -m src.main --clean-posts --limit 25
-python -m src.main --clean-groups --limit 15
-python -m src.main --clean-friends --limit 15
 ```
 
 - Posts: Activity Log -> Your Posts. Uses Archive when available, then Hide from profile when offered. Skips posts already marked hidden. A hide is verified when the same Activity Log item displays “Hidden from profile.” If Facebook does not confirm the result, the run stops for review. Hard cap 25/run, 8–18 s between actions.
-- Groups: `/groups/joins/`. Skips every entry in `keep_groups.txt`. Hard cap 15/run, 12–25 s between actions.
-- Friends: `/friends/list`. Skips every entry in `keep_friends.txt`. Hard cap 15/run, 15–30 s between actions.
-- Every processed item is appended to `logs/cleanup_posts.csv`, `logs/cleanup_groups.csv`, or `logs/cleanup_friends.csv` so progress can be tracked across days.
+- Processed posts are appended to `logs/cleanup_posts.csv` so progress can be tracked across days.
 - Any checkpoint, captcha, warning dialog, or blocked notice stops the run immediately and saves a screenshot in `logs/`.
-- `--limit` defaults to 5 and is clamped to each task's hard cap. Live group/friend cleanup refuses to start with an empty whitelist.
+- `--limit` defaults to 5 and is clamped to the post cleanup hard cap.
 - Run each `--dry-run` first to confirm current selectors; no clicks, uploads, or saves occur in dry runs.
 
 ## Logs
 
-Structured console output plus `logs/fb_profile_setup.log`, cleanup CSVs, and blocker screenshots.
+Structured console output plus `logs/fb_profile_setup.log`, the post cleanup CSV, and blocker screenshots.
 
 ## Dispatch Desk dashboard
 
@@ -109,56 +101,42 @@ python -m src.dashboard
 
 Open [Dispatch Desk](http://127.0.0.1:8765). To try it with manually written drafts, omit the key. The default inference model is `qwen3.8-max`. Set `OPENCODE_MODEL` to use a different OpenCode Console model that supports Chat Completions.
 
+The Facebook group and Instagram Reel Content Labs share a saved idea library with ratings and archiving. Connect Gemini in Settings to generate a platform draft. For Facebook, save a group's rules, audience and tone, select it, and generate conversational copy with a separate image/video prompt. For Instagram, generate a vertical Reel blueprint with scenes, voiceover, on-screen text, caption, hashtags and a first comment. Upload the externally generated MP4 in the Reel queue before approving it. The scene planner allows four requests per Pacific day. Gemini's own quota also applies. Audio catalog results are advisory and track availability should be confirmed in Instagram before approval.
+
+**Dry-run mode** runs local approval, schedule and media checks without sending a publication request or opening the guided group browser. Instagram quota is reported as unchecked because verifying it requires a Meta request. Results appear in the Post journal tab. Disable dry-run mode to return simulated scheduled jobs to the queue. The journal records new confirmed publications, with hashes and publication time when available. Export the journal from its tab.
+
+**Automation Master** starts off and remembers your choice across restarts. Turn it on to allow approved Instagram Reel and Facebook Page API publishing. Existing drafts approved before this update need fresh approval. Switching it off holds local publishing jobs. A request already sent to Meta, including a Page post already scheduled there, can still complete.
+
+If a Reel shows **Check Instagram**, use **Check publish status**. Dispatch checks the original upload container. If Meta confirms publication without returning the Reel ID, the dashboard records it as published. Paste the exact Reel link to attach Insights. The three Insights checks use Meta’s publication timestamp.
+
+**Browser Companion:** Start the dashboard from a graphical desktop session with Playwright Chromium installed. In **Connections → Browser Companion**, use **Open Facebook** or **Open Instagram** and sign in directly in the visible browser. Each platform has its own persistent profile under `profiles/` beside the active database. The badges report whether the window is closed, needs sign-in, or has a session cookie.
+
 1. Save the Facebook groups you have reviewed, including their audience and posting rules.
 2. Update the writing brief to reflect your dispatch services. Generate a draft on demand or save a cadence in hours. The cadence starts paused, and scheduled drafts are generated while the server is running.
-3. Edit and approve a draft for one destination. Copy the approved text, open Facebook using the provided link, and submit there.
-4. Record whether the post is pending group approval or published. Add the Facebook post URL when available.
+3. Edit and approve a draft for one destination. For a group, choose **Launch Guided Post** to open that group in the Facebook companion and show the approved text. Copy the text, post it in the browser, and confirm the result in the dashboard.
+4. Record whether the post is pending group approval or published. Add the Facebook post URL when available. The dashboard may suggest a pause after recent posts or similar copy.
 
 The dashboard stores drafts, groups, and settings in `dashboard_data/dispatch.sqlite3`. OpenCode receives the writing brief, saved group names and rules, and recent draft topics to generate suggestions. The approval queue can also be used with original drafts without an API connection.
 
-### Review friends and groups for cleanup
-
-Open [Cleanup](http://127.0.0.1:8765/#cleanup), choose **Friends** or **Groups**, and click **Scan**. The dashboard reads the saved Facebook browser session and lists the entries it can identify. Use the name filter and click **Keep** on each entry you want to protect. Click **Kept** to undo a dashboard selection. Pre-existing keep-file entries stay protected.
-
-The keep buttons update the same lists the cleanup commands read. Scanning and marking entries do not unfriend anyone or leave groups. The review screen does not need an OpenCode API key.
-
-### Friend timer and post ideas
-
-In Dispatch Desktop open **Facebook → Community → Friends cleanup** or **Groups cleanup**. Scan and mark entries to Keep. **Run cleanup now** starts a confirmed batch immediately, with a limit of 10 friends or 15 groups. A successful batch restarts its timer at 24 hours when eligible entries remain. The worker checks the current Keep list before every removal. **Pause cleanup** stops future actions after the current item. The local backend and signed-in Facebook browser session are required. Unverified Facebook results pause the affected timer.
+### Post ideas
 
 For ideas, create a key in [Google AI Studio](https://aistudio.google.com/apikey) or [OpenCode Console](https://opencode.ai/console), choose the provider under **Settings → AI provider**, and select **Test and connect key**. Dispatch saves the verified key and uses it for both Facebook and Instagram drafts. You can set `GEMINI_API_KEY` or `OPENCODE_API_KEY` before launching the server as a fallback when no key has been saved.
 
 ## Dispatch Desktop on Linux
 
-Build the pinned Rune frontend with Rust 1.100 or later, then install the
-launcher and enable scheduler startup when you sign in:
+Build the React workspace once from the project root, then open the desktop app:
 
 ```bash
-cargo build --locked --release --manifest-path desktop-rune/Cargo.toml
-.venv/bin/python -m src.desktop --install --autostart
+npm --prefix desktop-tauri ci
+npm --prefix desktop-tauri run build
+.venv/bin/python -m src.desktop
 ```
 
-Open **Dispatch Desktop** from the application menu after installation. The
-launcher opens the native Rune window and starts the local Python backend if
-needed. The backend keeps running when you close the window. Change startup
-behavior under **Settings → Automation**. If the project is on a
-separate drive, make sure the drive is available at sign-in.
+The launcher opens a Chromium app window and reuses the existing local database and browser sessions. The backend keeps running when you close the window. Install an application-menu entry with `.venv/bin/python -m src.desktop --install`. Add `--autostart` to start the scheduler at sign-in, or change startup behavior in **Settings**. If the project is on a separate drive, make sure it is available at sign-in.
 
-The desktop launcher reuses `dashboard_data/dispatch.sqlite3` and the existing Facebook browser session. Scheduled times, pause state, the cleanup queue, and completed items survive shutdown. If the machine misses one or more scheduled times, the next startup runs at most one overdue batch and starts the normal interval again. If power is lost while a batch is in progress, the scheduler pauses for review.
+Open [Dispatch Desktop](http://127.0.0.1:8765/) in a browser while the service is running. Use the controls in the top bar to choose light, dark, or system appearance. Facebook and Instagram have separate draft workspaces. Calendar brings scheduled work together, and Post Journal shows publication records and dry-run results.
 
-The Rune app lives in `desktop-rune` and the launcher in `src/desktop.py`.
-It uses the same local backend as the browser interface. Run
-`.venv/bin/python -m src.desktop --web` to open the browser interface.
-On Linux, Rune uses the desktop file chooser for MP4 uploads. Reel previews
-open in VLC where available, or in the system browser.
-
-To test the Rune workflows against an isolated database with simulated provider
-responses, build the debug binary and run the smoke test:
-
-```bash
-cargo build --locked --manifest-path desktop-rune/Cargo.toml
-.venv/bin/python desktop-rune/tests/smoke.py
-```
+Use `--classic` to open the [classic dashboard](http://127.0.0.1:8765/classic) or `--rune` to open an existing Rune build. See the [React workspace README](desktop-tauri/README.md) for local development.
 
 ## Instagram workspace
 
@@ -176,7 +154,7 @@ only appears in Instagram's editor, choose **Add music in Instagram** as the
 publishing method. Then export the MP4, copy the caption, and add the track in
 Instagram's editor. Record the publication in Dispatch after posting.
 
-In the [Meta app dashboard](https://developers.facebook.com/apps/2321515375373367/),
+In the [Meta app dashboard](https://developers.facebook.com/apps/4644920059088593/),
 open **Use cases → Manage messaging & content on Instagram → Customize →
 API setup with Unified login → Generate access tokens**. Select **Generate token**
 for `@dev_handyman` and complete Meta's login. The token needs `instagram_basic`

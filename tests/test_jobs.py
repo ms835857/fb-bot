@@ -67,6 +67,16 @@ class DurableJobsTest(unittest.TestCase):
                            (now, key, now, now))
             self.assertEqual(db.execute("SELECT count(*) FROM jobs").fetchone()[0], 1)
 
+    def test_removed_cleanup_jobs_are_cancelled_on_restart(self):
+        self.add_job("friends")
+        self.add_job("groups")
+        restarted = Jobs(Dashboard(self.path))
+        self.assertIsNone(restarted.claim())
+        with self.app.connect() as db:
+            self.assertEqual([row[0] for row in db.execute(
+                "SELECT state FROM jobs WHERE kind IN ('friends','groups') ORDER BY kind")],
+                ["cancelled", "cancelled"])
+
     def test_dst_slots_fire_once_and_shift_nonexistent_time(self):
         zone = ZoneInfo("America/New_York")
         spring = daily_slot(date(2027, 3, 14), clock(2, 30), zone)

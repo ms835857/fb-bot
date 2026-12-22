@@ -19,7 +19,9 @@ function igNote(message, error = false) {
 }
 
 function igFormData(form) {
-  return Object.fromEntries(new FormData(form));
+  const fields = Object.fromEntries(new FormData(form));
+  if ("audio_volume" in fields) fields.audio_volume = Number(fields.audio_volume);
+  return fields;
 }
 
 function igRenderPosts() {
@@ -30,7 +32,7 @@ function igRenderPosts() {
     const draft = post.state === "draft";
     const controls = draft
       ? `<label>Caption <textarea name="caption" rows="5" required maxlength="2200">${escapeHTML(post.caption)}</textarea></label>
-        <label>Replace or add an MP4 <input type="file" accept="video/mp4,.mp4" data-ig-upload></label>
+        <label>Audio selection<select name="audio_id"><option value="">Original video audio</option>${post.audio_id ? `<option value="${escapeHTML(post.audio_id)}" selected>${escapeHTML(post.audio_title || post.audio_id)}</option>` : ""}${(labAudioTracks?.length ? labAudioTracks : ig.state.cached_audio || []).map(track => `<option value="${escapeHTML(track.id)}" ${post.audio_id === track.id ? "selected" : ""}>${escapeHTML(track.title)} · ${escapeHTML(track.artist)}</option>`).join("")}</select></label><label>Music volume<input name="audio_volume" type="number" min="1" max="100" value="${post.audio_volume}"></label><label>Replace or add an MP4 <input type="file" accept="video/mp4,.mp4" data-ig-upload></label>
         <div class="buttons">
           <button type="submit" name="action" value="save">Save caption</button>
           <button type="submit" name="action" value="approve" class="primary" ${post.has_media ? "" : "disabled"}>Approve caption and video</button>
@@ -46,15 +48,15 @@ function igRenderPosts() {
           <button type="submit" name="action" value="reopen">Return to draft</button>
         </div>
         ${ig.state.connected || post.delivery === "manual" ? "" : '<p class="hint">Your approval is saved. Connect your Instagram publishing token to enable publishing.</p>'}`
-      : post.state === "review" ? '<button type="submit" name="action" value="reconcile">Check publish status</button>' : "";
+      : (post.state === "review" || (post.state === "published" && post.publish_requested && !post.published_at)) ? '<label>Published Reel link (if requested)<input type="url" name="external_url"></label><button type="submit" name="action" value="reconcile">Check publish status</button>' : "";
     return `<article class="panel ig-post" id="ig-post-${post.id}">
       <div class="section-head"><div><h3>${escapeHTML(post.topic)}</h3><p class="hint">${escapeHTML(post.audience)}</p></div>
         <span class="status ${post.state === "draft" ? "review" : post.state}">${igStates[post.state]}</span></div>
       <div class="ig-post-content">
         <div>${media}</div>
         <div>
-          <details><summary>Script and audio notes</summary><p class="post-body">${escapeHTML(post.script)}</p><p class="hint">${escapeHTML(post.audio)}</p></details>
-          <form data-ig-post="${post.id}">${controls}${next}</form>
+          ${post.blueprint_json ? blueprintMarkup(JSON.parse(post.blueprint_json)) : ""}<details><summary>Script and audio notes</summary><p class="post-body">${escapeHTML(post.script)}</p><p class="hint">${escapeHTML(post.audio)}</p></details>
+          <form data-ig-post="${post.id}">${controls}${next}<p class="hint ig-action-status" role="status" aria-live="polite"></p></form>
           ${post.result ? `<p class="hint">${escapeHTML(post.result)}</p>` : ""}
           ${post.published_id ? `<p class="hint">Instagram media ID ${escapeHTML(post.published_id)}</p>` : ""}
         </div>
@@ -91,6 +93,10 @@ async function igLoad({ forms = false } = {}) {
   const leadsChanged = JSON.stringify(next.leads) !== JSON.stringify(ig.state?.leads);
   ig.state = next;
   igRenderConnection();
+  if (!labAudioTracks?.length && next.cached_audio?.length) {
+    labAudioTracks = next.cached_audio;
+    renderLabAudio();
+  }
   get("ig-wake").textContent = next.awake ? "Pause" : "Wake up";
   get("ig-wake").disabled = !next.connected;
   get("ig-worker-status").textContent = [
@@ -107,7 +113,7 @@ async function igLoad({ forms = false } = {}) {
   }
 }
 
-async function igAction(control, work, working) {
+async function igAction(control, work, working, onError) {
   if (ig.busy) return;
   ig.busy = true;
   control.disabled = true;
@@ -116,6 +122,7 @@ async function igAction(control, work, working) {
     await work();
   } catch (error) {
     igNote(error.message, true);
+    if (onError) onError(error.message);
   } finally {
     ig.busy = false;
     control.disabled = control.id === "ig-wake" && !ig.state?.connected;
@@ -208,13 +215,20 @@ get("ig-posts").addEventListener("submit", (event) => {
   const button = event.submitter;
   const form = event.target;
   const action = button.value;
+  const status = form.querySelector(".ig-action-status");
+  if (status) status.textContent = action === "publish" ? "Uploading and publishing the approved Reel…" : "Saving…";
   igAction(button, async () => {
-    await request(`/api/instagram/post/${form.dataset.igPost}`, { ...igFormData(form), action });
+    const result = await request(`/api/instagram/post/${form.dataset.igPost}`, { ...igFormData(form), action });
     await igLoad();
-    igNote({ save: "Caption saved.", approve: "Caption and video approved.",
+    if (result.dry_run) { igNote('Dry run passed local checks. Meta quota was not checked.'); return; }
+    const message = { save: "Caption saved.", approve: "Caption and video approved.",
       publish: "Instagram confirmed publication.", reopen: "Returned to draft.",
-      reconcile: "Post status checked." }[action]);
-  }, action === "publish" ? "Uploading and publishing the approved Reel…" : "");
+      reconcile: "Post status checked." }[action];
+    igNote(message);
+    const updated = get(`ig-post-${form.dataset.igPost}`)?.querySelector(".ig-action-status");
+    if (updated) updated.textContent = message;
+  }, action === "publish" ? "Uploading and publishing the approved Reel…" : "",
+  (message) => { if (status) status.textContent = message; });
 });
 
 get("ig-posts").addEventListener("change", (event) => {
@@ -253,3 +267,21 @@ if (!localFile) setInterval(() => {
     igLoad().catch(() => {});
   }
 }, 15000);
+
+var labAudioTracks = [];
+function renderLabAudio() {
+  get('lab-audio-results').innerHTML = labAudioTracks.map(track => `<article><strong>${escapeHTML(track.title)}</strong> · ${escapeHTML(track.artist)} · ${track.duration_seconds === undefined ? 'Duration unavailable' : track.duration_seconds + ' seconds'} ${track.preview ? `<a href="${escapeHTML(track.preview)}" target="_blank" rel="noopener noreferrer">Preview</a>` : ''}<p>Track ID · ${escapeHTML(track.id)}</p></article>`).join('') || '<p>No tracks returned.</p>';
+}
+get('lab-audio').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    const result = await request('/api/instagram/audio', {...igFormData(event.target), audio_type:'music'});
+    labAudioTracks = result.tracks;
+    renderLabAudio();
+    igRenderPosts();
+    get('lab-audio-note').textContent = 'Catalog loaded. Choose audio on a draft before approval.';
+  } catch (error) { get('lab-audio-note').textContent = error.message; }
+  finally { button.disabled = false; }
+});

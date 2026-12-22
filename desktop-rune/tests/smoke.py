@@ -16,7 +16,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from src.dashboard import __main__ as backend
-from src.dashboard import cleanup_review, instagram
+from src.dashboard import instagram
 
 DEFAULT_BINARY = ROOT / "desktop-rune" / "target" / "debug" / "dispatch-desktop"
 
@@ -58,17 +58,6 @@ def execute(binary, temporary, name, flow, *, height=2350, scene=None):
     data = json.loads(tree.read_text())
     print(f"Ran Rune flow: {name}", flush=True)
     return data
-
-
-def fake_scan(kind, _config):
-    if kind == "groups":
-        cards = [{"name": "Road network", "url": "https://www.facebook.com/groups/2345/"}]
-    else:
-        cards = [
-            {"name": "Leave Alone", "url": "https://www.facebook.com/leave.alone/"},
-            {"name": "Review Later", "url": "https://www.facebook.com/review.later/"},
-        ]
-    return cards, "test-owner", len(cards)
 
 
 def fake_ai(prompt, _context):
@@ -119,9 +108,6 @@ def run(binary, directory):
             (db, "verify_instagram", {"return_value": {"id": instagram.ACCOUNT, "username": "dev_handyman"}}),
             (db, "desktop_state", {"side_effect": lambda: {"can_configure": True, **startup}}),
             (db, "desktop_settings", {"side_effect": lambda data: startup.update(data)}),
-            (db.cleanup, "keep_file", {"side_effect": lambda kind: directory / f"keep-{kind}.txt"}),
-            (db.cleanup, "config", {"return_value": {}}),
-            (cleanup_review, "scan_browser", {"side_effect": fake_scan}),
             (instagram, "meta", {"side_effect": fake_meta}),
         ]:
             stack.enter_context(patch.object(target, name, **kwargs))
@@ -163,16 +149,6 @@ def run(binary, directory):
         assert records[1]["status"] == "published" and records[1]["destination"].endswith("/4321/")
         assert records[1]["planned_pkt"] == "2026-12-01 23:00"
         assert records[2]["status"] == "skipped"
-
-        cleanup = Flow().tap("fb-tab-community").tap("Cleanup").tap("cleanup-scan", .75)
-        cleanup.paste("cleanup-filter", "Leave").tap("cleanup-keep-0", .75)
-        cleanup.tap("friend-timer", .75).tap("friend-timer", .75)
-        cleanup.tap("cleanup-run-now").tap("cleanup-cancel")
-        cleanup.tap("GroupCleanup", .75).tap("cleanup-scan", .75).tap("cleanup-keep-0", .75)
-        execute(binary, directory, "cleanup", cleanup)
-        assert db.cleanup.snapshot("friends")["saved_selections"] == 1
-        assert db.cleanup.snapshot("groups")["saved_selections"] == 1
-        assert db.friend_schedule.snapshot()["state"] == "paused"
 
         connect = Flow().tap("platform-instagram").tap("ig-tab-publishing")
         connect.paste("ig-token", "test-publishing-token").tap("ig-connect", .8)

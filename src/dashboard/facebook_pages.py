@@ -5,6 +5,7 @@ import threading
 import time
 from urllib.parse import urlencode
 
+from . import approvals
 from .instagram import GRAPH, meta, text
 
 PERMISSIONS = {"pages_manage_posts", "pages_read_engagement", "pages_show_list"}
@@ -66,6 +67,12 @@ class FacebookPages:
                                    (draft_id, connection["id"])).fetchone()
                 if not draft:
                     raise ValueError("Approve this post for the connected Page first.")
+                try:
+                    approvals.gate(db, draft)
+                except approvals.ApprovalMismatch:
+                    db.execute("UPDATE drafts SET status='review' WHERE id=?", (draft_id,))
+                    db.commit()
+                    raise
                 fields = {"message": draft["body"]}
                 if schedule:
                     timestamp = draft["planned_at"]
@@ -73,6 +80,10 @@ class FacebookPages:
                     if timestamp is None or not 600 <= int(timestamp) - int(time.time()) <= 30 * 86400:
                         raise ValueError("Save a PKT time between 10 minutes and 30 days from now.")
                     fields.update(published="false", scheduled_publish_time=int(timestamp))
+                if db.execute("SELECT dry_run_mode FROM settings").fetchone()[0]:
+                    from .journal import dry_run
+                    dry_run(db, "facebook_page", draft_id, {"result":"ready", "scheduled":schedule})
+                    return {"dry_run":True}
                 db.execute("UPDATE drafts SET status='page_sending',schedule_attempt=? WHERE id=?", (int(schedule), draft_id))
             try:
                 reply = meta(f"{GRAPH}/{connection['id']}/feed", connection["token"], fields=fields, timeout=20)
@@ -86,6 +97,11 @@ class FacebookPages:
 
             status = "page_scheduled" if schedule else "published"
             with self.dashboard.connect() as db:
+                if not schedule:
+                    from .journal import record
+                    record(db, platform="facebook_page", mode="API_SANCTIONED", destination=connection["id"],
+                           url=f"https://www.facebook.com/{post_id.split('_')[-1]}", published_at=time.time(),
+                           caption=draft["body"], source=f"page:{draft_id}")
                 db.execute("UPDATE drafts SET status=?, page_post_id=?, post_url=? WHERE id=?",
                            (status, post_id, f"https://www.facebook.com/{post_id.split('_')[-1]}" if not schedule else None,
                             draft_id))
@@ -101,6 +117,10 @@ class FacebookPages:
             post = meta(f"{GRAPH}/{post_id}?fields=is_published", page["token"], timeout=12)
             if post.get("is_published") is True:
                 url = f"https://www.facebook.com/{post_id.split('_')[-1]}"
+                from .journal import record
+                row = db.execute("SELECT body,page_id FROM drafts WHERE id=?", (draft_id,)).fetchone()
+                record(db, platform="facebook_page", mode="API_SANCTIONED", destination=row["page_id"],
+                       url=url, published_at=None, caption=row["body"], source=f"page:{draft_id}")
                 db.execute("UPDATE drafts SET status='published', post_url=? WHERE id=?", (url, draft_id))
 
     def reconcile(self, draft_id, confirmed=None):

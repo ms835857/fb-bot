@@ -72,6 +72,7 @@ function draftCard(draft) {
   const destination = draft.destination_label ? ` · ${escapeHTML(draft.destination_label)}` : "";
   const review = `
     ${draft.reason ? `<p class="hint">Suggested for ${escapeHTML(group?.name || "your profile")}. ${escapeHTML(draft.reason)}</p>` : ""}
+    ${draft.visual_prompt ? `<label>Image/video prompt<textarea readonly data-visual-copy>${escapeHTML(draft.visual_prompt)}</textarea></label><button type="button" data-copy-prompt>Copy Image/Video Prompt</button>` : ""}
     <label>Post text <textarea name="body" rows="7" required maxlength="4000">${escapeHTML(draft.body)}</textarea></label>
     <label>Destination <select name="group">${destinationOptions(draft)}</select></label>
     <p class="hint group-rule"></p>
@@ -84,6 +85,7 @@ function draftCard(draft) {
     <p class="hint">Copy the text, open Facebook, and submit the post there.</p>
     <div class="buttons">
       <button type="button" data-copy>Copy post</button>
+      ${draft.destination?.includes('/groups/') ? '<button type="button" data-guided>Launch Guided Post</button>' : ''}
       <a class="button" href="${escapeHTML(draft.destination)}" target="_blank" rel="noopener noreferrer">Open Facebook</a>
       <button type="submit" name="action" value="reopen" formnovalidate>Return to review</button>
     </div>` : "";
@@ -144,6 +146,11 @@ async function load({ queue = true, settings = true } = {}) {
   const queueChanged = JSON.stringify([snapshot.drafts, snapshot.groups]) !==
     JSON.stringify([state?.drafts, state?.groups]);
   state = snapshot;
+  get("automation-master").checked = Boolean(snapshot.settings.automation_master);
+  get("dry-run-toggle").checked = Boolean(snapshot.settings.dry_run_mode);
+  get("master-status").textContent = (snapshot.settings.automation_master
+    ? "AUTOMATION ACTIVE — Approved API jobs eligible"
+    : "MANUAL ONLY — All background publishing paused") + ` · ${snapshot.held_publish_jobs} held`;
   renderAiConnection();
   const generate = get("generate");
   generate.disabled = !state.configured || generatingIdeas || writingIdea;
@@ -217,9 +224,10 @@ get("queue").addEventListener("submit", async (event) => {
   if ("group" in data) data.group = Number(data.group);
   button.disabled = true;
   try {
-    await request(`/api/drafts/${form.dataset.draft}`, { ...data, action: button.value });
+    const response = await request(`/api/drafts/${form.dataset.draft}`, { ...data, action: button.value });
     editedDrafts.delete(form.dataset.draft);
     await load({ settings: false });
+    if (response.dry_run) { show('Dry run passed. No post was sent.'); return; }
     show({
       approve: "Approved. The post is ready to copy.", save: "Draft saved.", skip: "Draft skipped.",
       reopen: "Draft returned to review.", pending: "Marked pending group approval.",
@@ -339,122 +347,6 @@ if (!localFile) setInterval(() => {
   load({ settings: false }).catch(() => {});
 }, 30000);
 
-let cleanupCards = [];
-let cleanupBusy = false;
-
-function renderCleanup() {
-  const term = get("cleanup-filter").value.trim().toLowerCase();
-  get("cleanup-list").innerHTML = cleanupCards.filter((card) => card.name.toLowerCase().includes(term)).map((card) => {
-    const index = cleanupCards.indexOf(card);
-    return `<li>
-      <a href="${escapeHTML(card.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(card.name)}</a>
-      <button type="button" data-keep="${index}" aria-label="Keep ${escapeHTML(card.name)}"
-        aria-pressed="${card.kept}" ${card.locked || cleanupBusy ? "disabled" : ""}>${card.locked ? "Already kept" : card.kept ? "Kept" : "Keep"}</button>
-    </li>`;
-  }).join("");
-}
-
-async function loadCleanup() {
-  const kind = get("cleanup-kind").value;
-  const snapshot = await request(`/api/cleanup/${kind}`);
-  if (kind !== get("cleanup-kind").value) return;
-  cleanupCards = snapshot.cards;
-  renderCleanup();
-  const summary = snapshot.scanned
-    ? snapshot.cards.length
-      ? `${snapshot.cards.length} found · ${snapshot.cards.filter((card) => card.kept).length} kept in this list.`
-      : `The last scan found no identifiable ${kind === "groups" ? "joined groups" : "friends"}.`
-    : `Scan ${kind} to load names from your saved Facebook session.`;
-  get("cleanup-feedback").textContent = summary;
-}
-
-function lockCleanup(value) {
-  cleanupBusy = value;
-  get("cleanup-kind").disabled = value;
-  get("cleanup-scan").disabled = value;
-  renderCleanup();
-}
-
-function cleanupError(error) {
-  get("cleanup-feedback").textContent = error.message;
-}
-
-get("cleanup-kind").addEventListener("change", () => {
-  get("cleanup-scan").textContent = `Scan ${get("cleanup-kind").value}`;
-  get("friend-timer").hidden = get("cleanup-kind").value !== "friends";
-  get("cleanup-filter").value = "";
-  cleanupCards = [];
-  renderCleanup();
-  loadCleanup().catch(cleanupError);
-});
-get("cleanup-filter").addEventListener("input", renderCleanup);
-get("cleanup-scan").addEventListener("click", async () => {
-  const kind = get("cleanup-kind").value;
-  lockCleanup(true);
-  get("cleanup-feedback").textContent = `Reading your ${kind} list in the saved Facebook browser…`;
-  try {
-    await request("/api/cleanup/scan", { kind });
-    await loadCleanup();
-  } catch (error) {
-    cleanupError(error);
-  } finally {
-    lockCleanup(false);
-  }
-});
-get("cleanup-list").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-keep]");
-  if (!button || cleanupBusy) return;
-  const card = cleanupCards[Number(button.dataset.keep)];
-  const kind = get("cleanup-kind").value;
-  lockCleanup(true);
-  try {
-    await request("/api/cleanup/keep", { kind, url: card.url, keep: !card.kept });
-    await loadCleanup();
-    get("cleanup-feedback").textContent = card.kept
-      ? `Removed ${card.name} from the keep list.` : `${card.name} will be kept.`;
-  } catch (error) {
-    cleanupError(error);
-  } finally {
-    lockCleanup(false);
-    get("cleanup-list").querySelector(`[data-keep="${button.dataset.keep}"]`)?.focus();
-  }
-});
-if (!localFile) loadCleanup().catch(cleanupError);
-
-let timer;
-async function loadTimer() {
-  timer = await request("/api/cleanup/timer");
-  const active = ["active", "running"].includes(timer.state);
-  const button = get("timer-action");
-  button.dataset.action = active ? "pause" : "schedule";
-  button.textContent = active ? "Pause friend cleanup" : "Schedule friend cleanup";
-  const date = timer.next_run ? new Date(timer.next_run * 1000).toLocaleString() : "";
-  const summary = {
-    active: `Next batch: ${date}. ${timer.pending} remaining · ${timer.removed} removed.`,
-    running: "A friend cleanup batch is running.",
-    done: `Cleanup finished. ${timer.removed} confirmed removals.`,
-    paused: timer.note || `Up to ${timer.batch} friends every ${timer.hours} hours from the scanned list. Keep the dashboard server running.`,
-  };
-  get("timer-status").textContent = summary[timer.state];
-}
-get("timer-action").addEventListener("click", async (event) => {
-  const button = event.currentTarget;
-  if (!timer || button.disabled) return;
-  button.disabled = true;
-  try {
-    await request("/api/cleanup/timer", { action: button.dataset.action });
-    await loadTimer();
-  } catch (error) {
-    get("timer-status").textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
-});
-if (!localFile) {
-  loadTimer().catch(() => {});
-  setInterval(() => loadTimer().catch(() => {}), 15000);
-}
-
 const desktopAutostart = get("desktop-autostart");
 const desktopStatus = get("desktop-status");
 
@@ -484,3 +376,202 @@ get("ai-provider").addEventListener("change", (event) => {
     ? "https://aistudio.google.com/apikey" : "https://opencode.ai/console";
 });
 
+
+function showBrowserState(platform, status) {
+  const badge = document.querySelector(`[data-browser-state="${platform}"]`);
+  badge.textContent = {
+    ACTIVE: "Session Active", LOGIN_REQUIRED: "Login Needed", NOT_RUNNING: "Closed"
+  }[status] ?? "Unavailable";
+}
+
+async function refreshBrowserCompanion() {
+  try {
+    const statuses = await request("/api/browser/status");
+    for (const platform of ["facebook", "instagram"]) showBrowserState(platform, statuses[platform]);
+  } catch {
+    for (const platform of ["facebook", "instagram"]) showBrowserState(platform);
+  }
+}
+
+for (const button of document.querySelectorAll("[data-browser-open]")) {
+  button.addEventListener("click", async () => {
+    const platform = button.dataset.browserOpen;
+    button.disabled = true;
+    try {
+      const result = await request("/api/browser/open", { platform });
+      showBrowserState(platform, result.state);
+    } catch (error) {
+      document.getElementById("message").textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+if (document.querySelector(".browser-companion")) {
+  void refreshBrowserCompanion();
+  window.setInterval(refreshBrowserCompanion, 5000);
+}
+
+get("automation-master").addEventListener("change", async (event) => {
+  const toggle = event.target;
+  toggle.disabled = true;
+  try {
+    await request("/api/automation", { enabled: toggle.checked });
+    await load();
+  } catch (error) {
+    toggle.checked = Boolean(state?.settings.automation_master);
+    get("master-status").textContent = error.message;
+  } finally {
+    toggle.disabled = false;
+  }
+});
+
+async function refreshContentLab() {
+  const data = await request('/api/content-lab');
+  for (const lab of document.querySelectorAll('[data-lab]')) {
+    const form = lab.querySelector('[data-lab-draft]');
+    const selected = form.elements.idea_id.value;
+    form.elements.idea_id.innerHTML = '<option value="">Choose an idea</option>' + data.ideas
+      .filter(idea => idea.status === 'open')
+      .map(idea => `<option value="${idea.idea_id}">${escapeHTML(idea.niche)} · ${escapeHTML(idea.title)}${idea.rating ? ` · ${idea.rating}/5` : ''}</option>`).join('');
+    form.elements.idea_id.value = selected;
+    if (form.elements.group_id) {
+      const group = form.elements.group_id.value;
+      form.elements.group_id.innerHTML = '<option value="">Choose a saved group</option>' + data.groups
+        .map(item => `<option value="${item.id}">${escapeHTML(item.name)}</option>`).join('');
+      form.elements.group_id.value = group;
+    }
+  }
+}
+
+function blueprintMarkup(plan) {
+  return `<h3>Reel blueprint</h3><p><strong>Hook · 0–3 seconds</strong> ${escapeHTML(plan.hook)}</p>
+    ${plan.scenes.map(scene => `<details><summary>${scene.start}–${scene.end}s · ${escapeHTML(scene.beat)}</summary>
+      <p>${escapeHTML(scene.voiceover)}</p><p>On-screen text · ${escapeHTML(scene.on_screen_text)}</p>
+      <label>Visual prompt<textarea readonly rows="3">9:16 vertical. ${escapeHTML([scene.shot_size, scene.camera_motion, scene.subject_action, scene.environment, scene.lighting].join('. '))}</textarea></label></details>`).join('')}
+    <label>First comment<textarea readonly>${escapeHTML(plan.first_comment)}</textarea></label>`;
+}
+
+for (const lab of document.querySelectorAll('[data-lab]')) {
+  const note = lab.querySelector('[data-lab-note]');
+  async function run(action, button) {
+    button.disabled = true;
+    note.textContent = 'Working…';
+    try { await action(); } catch (error) { note.textContent = error.message; }
+    finally { button.disabled = false; }
+  }
+  lab.querySelector('[data-lab-create]').addEventListener('submit', event => {
+    event.preventDefault();
+    run(async () => {
+      await request('/api/content-lab', {action:'create', ...Object.fromEntries(new FormData(event.target))});
+      await refreshContentLab();
+      event.target.reset();
+      note.textContent = 'Idea saved for both workspaces.';
+    }, event.submitter);
+  });
+  lab.querySelector('[data-lab-draft]').addEventListener('submit', event => {
+    event.preventDefault();
+    run(async () => {
+      const fields = Object.fromEntries(new FormData(event.target));
+      const result = await request('/api/content-lab', {action:lab.dataset.lab,
+        idea_id:Number(fields.idea_id), group_id:Number(fields.group_id)});
+      lab.querySelector('[data-lab-result]').innerHTML = result.plan
+        ? blueprintMarkup(result.plan) + '<p>Add an MP4 in the Instagram queue before approving this Reel.</p>'
+        : `<p class="post-body">${escapeHTML(result.body)}</p><label>Image/video prompt<textarea readonly data-visual-copy rows="5">${escapeHTML(result.visual_prompt)}</textarea></label><button type="button" data-copy-visual>Copy Image/Video Prompt</button>`;
+      await load();
+      if (typeof igLoad === 'function') await igLoad();
+      note.textContent = 'Draft added to the review queue.';
+    }, event.submitter);
+  });
+  lab.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.hasAttribute('data-lab-refresh')) run(refreshContentLab, button);
+    if (button.hasAttribute('data-copy-visual')) run(async () => {
+      await navigator.clipboard.writeText(lab.querySelector('[data-visual-copy]').value);
+      note.textContent = 'Visual prompt copied.';
+    }, button);
+    for (const action of ['rate', 'archive']) {
+      if (button.hasAttribute(`data-lab-${action}`)) run(async () => {
+        const form = lab.querySelector('[data-lab-draft]');
+        await request('/api/content-lab', {action, idea_id:Number(form.elements.idea_id.value), rating:Number(form.elements.rating.value)});
+        await refreshContentLab();
+        note.textContent = action === 'rate' ? 'Rating saved.' : 'Idea archived.';
+      }, button);
+    }
+  });
+}
+if (!localFile) refreshContentLab().catch(error => show(error.message, true));
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-copy-prompt]');
+  if (!button) return;
+  try {
+    await navigator.clipboard.writeText(button.closest('form').querySelector('[data-visual-copy]').value);
+    show('Visual prompt copied.');
+  } catch (error) { show(error.message, true); }
+});
+
+let guidedDraftId = null;
+get('queue').addEventListener('click', async event => {
+  const button = event.target.closest('[data-guided]');
+  if (!button) return;
+  button.disabled = true;
+  try {
+    guidedDraftId = Number(button.closest('[data-draft]').dataset.draft);
+    const result = await request('/api/facebook/guided-post/prepare', {draft_id:guidedDraftId});
+    get('guided-group').textContent = result.group + ' · ' + result.rules;
+    get('guided-warnings').textContent = result.warnings.join(' ');
+    get('guided-text').value = result.body;
+    get('guided-url').value = '';
+    get('guided-note').textContent = result.browser_state === 'ACTIVE' ? 'Facebook is open.' : 'Sign in to Facebook in the opened window.';
+    if (result.dry_run) { show('Dry run passed. The browser was not opened.'); return; }
+    get('guided-post').showModal();
+  } catch (error) { show(error.message, true); }
+  finally { button.disabled = false; }
+});
+get('guided-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(get('guided-text').value); get('guided-note').textContent = 'Post text copied.'; }
+  catch (error) { get('guided-note').textContent = error.message; }
+});
+get('guided-close').addEventListener('click', () => get('guided-post').close());
+for (const [id, action] of [['guided-published','published'],['guided-pending','pending']]) {
+  get(id).addEventListener('click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await request(`/api/drafts/${guidedDraftId}`, {action, post_url:get('guided-url').value});
+      get('guided-post').close();
+      await load();
+      show(action === 'pending' ? 'Group post is pending admin approval.' : 'Group post recorded as published.');
+    } catch (error) { get('guided-note').textContent = error.message; }
+    finally { button.disabled = false; }
+  });
+}
+
+get('dry-run-toggle').addEventListener('change', async event => {
+  const control = event.target;
+  control.disabled = true;
+  try { await request('/api/dry-run', {enabled:control.checked}); await load(); }
+  catch (error) { control.checked = Boolean(state?.settings.dry_run_mode); show(error.message, true); }
+  finally { control.disabled = false; }
+});
+let journalEntries = [];
+function renderJournal() {
+  const search = get('journal-search').value.toLowerCase();
+  get('journal-list').innerHTML = journalEntries.filter(entry => JSON.stringify(entry).toLowerCase().includes(search))
+    .map(entry => `<article class="panel"><strong>${escapeHTML(entry.platform)}</strong> · ${escapeHTML(entry.execution_mode)}<p>${escapeHTML(entry.destination_id || '')} · ${entry.published_at ? new Date(entry.published_at * 1000).toLocaleString() : 'Publication time unavailable'}</p>${entry.post_url ? `<a href="${escapeHTML(entry.post_url)}" target="_blank" rel="noopener noreferrer">View post</a>` : ''}<p>Caption SHA-256 · ${escapeHTML(entry.caption_sha256)}</p><p>Media SHA-256 · ${escapeHTML(entry.media_sha256 || 'Unavailable')}</p></article>`).join('') || '<p>No matching entries.</p>';
+}
+async function loadJournal() {
+  const data = await request('/api/journal');
+  journalEntries = data.entries;
+  renderJournal();
+  get('dry-run-list').innerHTML = data.dry_runs.map(run => `<article class="panel"><strong>${escapeHTML(run.platform)}</strong> · ${new Date(run.created_at * 1000).toLocaleString()}<pre>${escapeHTML(JSON.stringify(JSON.parse(run.result_json), null, 2))}</pre></article>`).join('') || '<p>No dry-run checks yet.</p>';
+}
+get('journal-search').addEventListener('input', renderJournal);
+get('journal-export').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(journalEntries, null, 2)], {type:'application/json'}));
+  const link = document.createElement('a'); link.href = url; link.download = 'dispatch-post-journal.json'; link.click(); URL.revokeObjectURL(url);
+});
+window.addEventListener('hashchange', () => { if (location.hash === '#journal') loadJournal().catch(error => show(error.message, true)); });
+if (location.hash === '#journal') loadJournal().catch(error => show(error.message, true));

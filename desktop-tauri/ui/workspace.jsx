@@ -34,8 +34,7 @@ export default function Workspace({screen}) {
     }
   }
 
-  return <main>
-    <header><div className="brand">Dispatch Desktop</div><h1>{screen}</h1></header>
+  return <>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!data && !error && <p role="status">Loading…</p>}
@@ -52,15 +51,15 @@ export default function Workspace({screen}) {
         <button disabled={busy}>Save settings</button>
       </form>
     </section>}
-    {!isSettings && <button disabled={busy} onClick={() => run(async () => {}, 'Updated.')}>Refresh</button>}
+    {!isSettings && <div className="actions"><button disabled={busy} onClick={() => run(async () => {}, 'Updated.')}>Refresh</button></div>}
     {data && !isSettings && <section className="card">
       <h2>{screen === 'Logs' ? 'Latest recorded job states' : 'Scheduler jobs'}</h2>
       {!data.jobs.length && <p>No jobs recorded.</p>}
       {screen === 'Logs' ? <ul>{data.jobs.map(job =>
         <li key={job.id}>{time(job.updated_at)} PKT · {job.kind} #{job.id} · {job.state}</li>)}</ul>
-        : <table><thead><tr><th>Job</th><th>State</th><th>Attempts</th><th>Scheduled (PKT)</th></tr></thead>
+        : <div className="table-scroll"><table><thead><tr><th>Job</th><th>State</th><th>Attempts</th><th>Scheduled (PKT)</th></tr></thead>
           <tbody>{data.jobs.map(job => <tr key={job.id}><td>{job.kind} #{job.id}</td><td>{job.state}</td>
-            <td>{job.attempts}/{job.max_attempts}</td><td>{time(job.next_run_at)}</td></tr>)}</tbody></table>}
+            <td>{job.attempts}/{job.max_attempts}</td><td>{time(job.next_run_at)}</td></tr>)}</tbody></table></div>}
     </section>}
-  </main>;
+  </>;
 }

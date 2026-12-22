@@ -7,7 +7,7 @@ import re
 import shutil
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
@@ -15,6 +15,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from . import approvals
 from .post_schedule import parse_pkt, pkt_time
 from .reel_templates import TEMPLATES
 
@@ -188,6 +189,7 @@ class Instagram:
                 day += timedelta(days=1)
         return {"settings": settings, "posts": posts, "page_posts": page_posts, "leads": leads,
                 "connected": bool(self.token), "awake": self.awake, "ai": bool(self.dashboard.key),
+                "cached_audio": (self.cached_audio("music") or {}).get("tracks", []),
                 "templates": [{"id": key, **value} for key, value in TEMPLATES.items()]}
 
     def connect(self, data):
@@ -227,6 +229,9 @@ class Instagram:
         title = item.get("title") or "Instagram audio"
         artist = item.get("display_artist") or item.get("ig_username") or ""
         asset = {"id": asset_id, "title": str(title)[:180], "artist": str(artist)[:100]}
+        duration = item.get("duration_in_ms")
+        if type(duration) in (int, float) and 0 <= duration <= 3600000:
+            asset["duration_seconds"] = duration / 1000
         for field in ("on_platform_audio_preview_link", "download_url"):
             link = item.get(field)
             if not isinstance(link, str):
@@ -508,7 +513,7 @@ class Instagram:
     def edit(self, post_id, data):
         action = data.get("action")
         if action == "reconcile":
-            return self.reconcile(post_id)
+            return self.reconcile(post_id, data.get("external_url", ""))
         change_audio = action in ("save", "approve") and "audio_id" in data
         if change_audio:
             track = (None, None, 30) if data.get("delivery") == "manual" else self.selected_audio(data)
@@ -551,39 +556,136 @@ class Instagram:
             elif action in ("save", "approve") and data.get("delivery") == "manual":
                 db.execute("UPDATE ig_posts SET audio_id=NULL,audio_title=NULL WHERE id=?", (post_id,))
 
-    def reconcile(self, post_id):
-        with self.dashboard.connect() as db:
-            post = db.execute("SELECT * FROM ig_posts WHERE id=? AND state='review'", (post_id,)).fetchone()
-        if not post:
-            raise ValueError("This post is no longer awaiting review.")
-        if post["publish_requested"]:
-            if not self.token:
-                raise ValueError("Connect the Instagram token before checking publication.")
-            status = meta(f"{self.graph}/{post['container_id']}?fields=status_code", self.token).get("status_code")
-            if status not in ("PUBLISHED", "ERROR", "EXPIRED"):
-                raise ValueError("Meta has not confirmed publication or a terminal failure. The post will stay in review.")
-        else:
-            status = "ERROR"
-        matched = None
-        if status == "PUBLISHED" and post["publish_started"]:
-            catalog = meta(f"{self.graph}/{self.account}/media?fields=id,caption,timestamp,media_product_type&limit=50", self.token)
-            candidates = []
-            for item in catalog.get("data", []):
-                if item.get("caption") != post["caption"] or item.get("media_product_type") != "REELS":
-                    continue
-                timestamp = datetime.fromisoformat(item["timestamp"]).timestamp()
-                if post["publish_started"] - 5 <= timestamp <= post["publish_started"] + 600:
-                    candidates.append(numeric_id(item))
-            if len(candidates) == 1:
-                matched = candidates[0]
-        with self.dashboard.connect() as db:
+            if action == "approve":
+                approvals.approve(db, "ig_posts", post_id, self.account)
+            elif action == "record":
+                from .journal import record
+                post = db.execute("SELECT * FROM ig_posts WHERE id=?", (post_id,)).fetchone()
+                record(db, platform="instagram_reel", mode="GUIDED_MANUAL", destination=self.account,
+                       url=post["external_url"], published_at=post["published_at"], caption=post["caption"],
+                       media=self.media / post["media"] if post["media"] else None, source=f"instagram:{post_id}")
+
+    def reconcile(self, post_id, permalink=""):
+        with self.lock:
+            with self.dashboard.connect() as db:
+                post = db.execute("SELECT * FROM ig_posts WHERE id=? AND (state='review' OR (state='published' AND published_at IS NULL AND publish_requested=1))", (post_id,)).fetchone()
+                if not post:
+                    raise ValueError("This post is no longer awaiting review.")
+                attempt = db.execute("SELECT * FROM publication_attempts WHERE platform='instagram' "
+                                     "AND post_record_id=? ORDER BY rowid DESC LIMIT 1", (str(post_id),)).fetchone()
+                if not attempt:
+                    # Adopt interrupted jobs created before attempt tracking was installed.
+                    job = db.execute("SELECT id FROM jobs WHERE kind='instagram-publishing' AND "
+                                     "state IN ('needs_review','executing') AND json_extract(payload_json,'$.id')=? "
+                                     "ORDER BY id DESC LIMIT 1", (post_id,)).fetchone()
+                    attempt_id = self.start_attempt(db, post, job[0] if job else None)
+                    db.execute("UPDATE publication_attempts SET container_id=?,published_media_id=? WHERE attempt_id=?",
+                               (post["container_id"], post["published_id"], attempt_id))
+                else:
+                    attempt_id = attempt["attempt_id"]
+            media_id = post["published_id"]
+            status = "PUBLISHED" if media_id or post["state"] == "published" else "ERROR"
+            if post["publish_requested"] and status != "PUBLISHED":
+                if not self.token or not post["container_id"]:
+                    raise ValueError("The original container and a connected token are required to verify publication.")
+                reply = meta(f"{self.graph}/{post['container_id']}?fields=status_code,id", self.token)
+                if numeric_id(reply) != post["container_id"]:
+                    raise ValueError("Meta returned a different container.")
+                status = reply.get("status_code")
+                if status not in ("PUBLISHED", "ERROR", "EXPIRED"):
+                    raise ValueError("Meta has not confirmed the container outcome. Check again later.")
             if status == "PUBLISHED":
-                db.execute("UPDATE ig_posts SET published_id=? WHERE id=? AND state='review'", (matched, post_id))
-                db.execute("UPDATE ig_posts SET state='published',published_at=unixepoch(),result='Meta confirmed publication during review.'"
-                           " WHERE id=? AND state='review'", (post_id,))
+                if not media_id:
+                    if not permalink:
+                        if post["state"] == "published":
+                            raise ValueError("Enter the published Reel link to attach Insights.")
+                        with self.dashboard.connect() as db:
+                            db.execute("UPDATE publication_attempts SET status='PUBLISHED',evidence_json=?,updated_at=CURRENT_TIMESTAMP "
+                                       "WHERE attempt_id=?", (json.dumps(reply), attempt_id))
+                            db.execute("UPDATE ig_posts SET state='published',result=? WHERE id=?",
+                                       ("Container published. Enter the Reel link to attach its time and Insights.", post_id))
+                            self.close_job(db, attempt_id, "done")
+                            from .journal import record
+                            record(db, platform="instagram_reel", mode="API_SANCTIONED", destination=self.account,
+                                   url=None, published_at=None, caption=post["caption"],
+                                   media=self.media / post["media"] if post["media"] else None,
+                                   attempt=attempt_id, source=f"instagram:{post_id}")
+                        return
+                    if not re.fullmatch(r"https://(?:www\.)?instagram\.com/(?:p|reel)/[A-Za-z0-9_-]+/?", permalink):
+                        raise ValueError("The container was published. Enter the published Reel link to verify its time.")
+                    wanted = urlsplit(permalink).path.rstrip("/")
+                    cursor = ""
+                    seen = set()
+                    while cursor not in seen:
+                        seen.add(cursor)
+                        query = urlencode({"fields":"id,permalink","limit":100, **({"after":cursor} if cursor else {})})
+                        page = meta(f"{self.graph}/{self.account}/media?{query}", self.token)
+                        for item in page.get("data", []):
+                            if urlsplit(item.get("permalink","")).path.rstrip("/") == wanted:
+                                media_id = numeric_id(item)
+                                break
+                        paging = page.get("paging", {})
+                        cursor = paging.get("cursors", {}).get("after")
+                        if media_id or not cursor or not paging.get("next"):
+                            break
+                    if not media_id:
+                        raise ValueError("That Reel link could not be verified on the connected account.")
+                self.finish_publication(post_id, attempt_id, media_id, self.token)
             else:
-                db.execute("UPDATE ig_posts SET state='draft',result='',container_id=NULL,publish_requested=0"
-                           " WHERE id=? AND state='review'", (post_id,))
+                with self.dashboard.connect() as db:
+                    db.execute("UPDATE ig_posts SET state='draft',result='',container_id=NULL,publish_requested=0 "
+                               "WHERE id=? AND state='review'", (post_id,))
+                    db.execute("UPDATE publication_attempts SET status='FAILED',updated_at=CURRENT_TIMESTAMP "
+                               "WHERE attempt_id=? AND status!='PREFLIGHT_FAILED'", (attempt_id,))
+                    self.close_job(db, attempt_id, "cancelled")
+
+    @staticmethod
+    def start_attempt(db, post, job_id):
+        attempt_id = uuid4().hex
+        db.execute("""INSERT INTO publication_attempts(attempt_id,job_id,platform,post_record_id,
+                   approved_payload_hash,status,created_at,updated_at)
+                   VALUES(?,?,'instagram',?,?,'PREFLIGHT',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""",
+                   (attempt_id, str(job_id or "manual-" + attempt_id), str(post["id"]), post["approved_payload_hash"] or ""))
+        return attempt_id
+
+    @staticmethod
+    def close_job(db, attempt_id, state):
+        db.execute("""UPDATE jobs SET state=?,updated_at=unixepoch(),lease_until=NULL,fence=NULL,last_error=NULL
+                   WHERE id=(SELECT job_id FROM publication_attempts WHERE attempt_id=?)
+                   AND kind='instagram-publishing' AND state IN ('executing','needs_review')""", (state, attempt_id))
+
+    def finish_publication(self, post_id, attempt_id, media_id, token):
+        from .jobs import Jobs
+        evidence = meta(f"{self.graph}/{media_id}?fields=id,timestamp", token)
+        if numeric_id(evidence) != media_id:
+            raise ValueError("The published media ID could not be verified.")
+        try:
+            stamp = datetime.fromisoformat(evidence["timestamp"].replace("Z", "+00:00"))
+            if not stamp.tzinfo:
+                raise ValueError
+        except (KeyError, AttributeError, ValueError):
+            raise ValueError("Meta has not supplied the publication timestamp.") from None
+        epoch = stamp.timestamp()
+        with self.dashboard.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("UPDATE publication_attempts SET status='PUBLISHED',published_media_id=?,actual_published_at=?,"
+                       "evidence_json=?,updated_at=CURRENT_TIMESTAMP WHERE attempt_id=?",
+                       (media_id, stamp.astimezone(timezone.utc).isoformat(), json.dumps(evidence), attempt_id))
+            db.execute("UPDATE ig_posts SET state='published',published_at=?,published_id=?,result='' WHERE id=?",
+                       (epoch, media_id, post_id))
+            self.close_job(db, attempt_id, "done")
+            from .journal import record
+            post = db.execute("SELECT * FROM ig_posts WHERE id=?", (post_id,)).fetchone()
+            record(db, platform="instagram_reel", mode="API_SANCTIONED", destination=self.account,
+                   url=None, published_at=epoch, caption=post["caption"], media=self.media / post["media"] if post["media"] else None,
+                   attempt=attempt_id, source=f"instagram:{post_id}")
+            payload = {"id": post_id}
+            for delay in (3600, 86400, 604800):
+                slot = epoch + delay
+                db.execute("""INSERT OR IGNORE INTO jobs(kind,payload_json,state,next_run_at,idempotency_key,
+                           created_at,updated_at) VALUES('instagram-insights',?,'queued',?,?,unixepoch(),unixepoch())""",
+                           (json.dumps(payload), slot, Jobs.identity("instagram-insights", slot, payload)))
+            db.execute("UPDATE ig_settings SET note='Instagram confirmed the last post.'")
 
     def lead(self, data):
         state = text(data,"state",20)
@@ -609,15 +711,13 @@ class Instagram:
         if self.awake and self.token:
             self.publish(scheduled=True)
 
-    def publish(self, post_id=None, scheduled=False, expected=None):
+    def publish(self, post_id=None, scheduled=False, expected=None, job_id=None):
         if not self.lock.acquire(blocking=False):
             if scheduled:
                 return
             raise ValueError("An Instagram connection or publish is already running.")
         try:
             token = self.token
-            if not token:
-                raise ValueError("Connect the Instagram token first.")
             with self.dashboard.connect() as db:
                 db.execute("BEGIN IMMEDIATE")
                 settings = db.execute("SELECT * FROM ig_settings").fetchone()
@@ -642,28 +742,62 @@ class Instagram:
                     if scheduled:
                         return
                     raise ValueError("Approve the exact caption and media before publishing.")
+                try:
+                    approvals.gate(db, post, self.account, require_master=scheduled)
+                except approvals.ApprovalMismatch:
+                    db.execute("UPDATE ig_posts SET state='draft',result='APPROVAL_HASH_MISMATCH' WHERE id=?", (post["id"],))
+                    db.commit()
+                    raise
+                if db.execute("SELECT dry_run_mode FROM settings").fetchone()[0]:
+                    if not token:
+                        raise ValueError("Connect the Instagram token first.")
+                    video = self.preview(post["id"])
+                    if not video or not 0 < video.stat().st_size <= MAX_VIDEO:
+                        raise ValueError("The approved local video is missing or exceeds 64 MB.")
+                    from .journal import dry_run
+                    dry_run(db, "instagram_reel", post["id"], {"result":"local checks passed", "quota":"not checked"})
+                    return {"dry_run":True}
                 db.execute("UPDATE ig_posts SET state='publishing',publish_started=unixepoch() WHERE id=?", (post["id"],))
-                db.execute("UPDATE ig_settings SET last_day=?,note='Publishing in progress.'", (date,))
+                attempt_id = self.start_attempt(db, post, job_id)
             try:
-                media_id = self.send_reel(post, token)
+                media_id = self.send_reel(post, token, attempt_id, date, require_master=scheduled)
+                with self.dashboard.connect() as db:
+                    db.execute("UPDATE ig_posts SET published_id=? WHERE id=?", (media_id, post["id"]))
+                    db.execute("UPDATE publication_attempts SET published_media_id=? WHERE attempt_id=?", (media_id, attempt_id))
+                try:
+                    self.finish_publication(post["id"], attempt_id, media_id, token)
+                except (ValueError, OSError):
+                    with self.dashboard.connect() as db:
+                        db.execute("UPDATE publication_attempts SET status='PUBLISHED',updated_at=CURRENT_TIMESTAMP "
+                                   "WHERE attempt_id=?", (attempt_id,))
+                        db.execute("UPDATE ig_posts SET state='published',result=? WHERE id=?",
+                                   ("Publication confirmed. Check publish status again to retrieve the time for Insights.", post["id"]))
+                        self.close_job(db, attempt_id, "done")
+                        from .journal import record
+                        record(db, platform="instagram_reel", mode="API_SANCTIONED", destination=self.account,
+                               url=None, published_at=None, caption=post["caption"],
+                               media=self.media / post["media"] if post["media"] else None,
+                               attempt=attempt_id, source=f"instagram:{post['id']}")
             except (ValueError, OSError) as exc:
                 self.awake = False
                 with self.dashboard.connect() as db:
+                    db.execute("""UPDATE publication_attempts SET status=CASE
+                               WHEN preflight_passed_at IS NULL THEN 'PREFLIGHT_FAILED'
+                               WHEN publish_requested_at IS NULL THEN 'FAILED' ELSE 'PUBLISH_UNCERTAIN' END,
+                               evidence_json=?,updated_at=CURRENT_TIMESTAMP WHERE attempt_id=?""",
+                               (json.dumps({"error":str(exc)}), attempt_id))
                     db.execute("UPDATE ig_posts SET state='review',result=? WHERE id=?", (str(exc),post["id"]))
                     db.execute("UPDATE ig_settings SET note='Publishing paused. Check the post before retrying.'")
                 if not scheduled:
                     raise ValueError(str(exc)) from None
-            else:
-                with self.dashboard.connect() as db:
-                    db.execute("UPDATE ig_posts SET state='published',published_at=unixepoch(),published_id=?,result='' WHERE id=?",
-                               (media_id,post["id"]))
-                    db.execute("UPDATE ig_settings SET note='Instagram confirmed the last post.'")
         finally:
             self.lock.release()
 
-    def send_reel(self, post, token):
+    def send_reel(self, post, token, attempt_id, date, *, require_master=True):
+        if not token:
+            raise ValueError("Connect the Instagram token first.")
         video = self.preview(post["id"])
-        if not video or video.stat().st_size > MAX_VIDEO:
+        if not video or not 0 < video.stat().st_size <= MAX_VIDEO:
             raise ValueError("The approved local video is missing or exceeds 64 MB.")
         fields = {
             "media_type":"REELS","upload_type":"resumable","caption":post["caption"],"share_to_feed":"true",
@@ -683,9 +817,20 @@ class Instagram:
             raise ValueError("Instagram did not return a usable publishing quota.") from None
         if used >= limit:
             raise ValueError("Instagram's publishing quota is exhausted.")
+        with self.dashboard.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            approvals.gate(db, db.execute("SELECT * FROM ig_posts WHERE id=?", (post["id"],)).fetchone(),
+                           self.account, require_master=require_master)
+            if not db.execute("UPDATE ig_settings SET last_day=?,note='Publishing in progress.' WHERE last_day IS NOT ?",
+                              (date, date)).rowcount:
+                raise ValueError("The queue has already used today's publishing slot.")
+            db.execute("UPDATE publication_attempts SET preflight_passed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP "
+                       "WHERE attempt_id=?", (attempt_id,))
         created = meta(f"{self.graph}/{self.account}/media", token, fields=fields)
         container = numeric_id(created)
         with self.dashboard.connect() as db:
+            db.execute("UPDATE publication_attempts SET status='CONTAINER_CREATED',container_id=?,updated_at=CURRENT_TIMESTAMP "
+                       "WHERE attempt_id=?", (container, attempt_id))
             db.execute("UPDATE ig_posts SET container_id=? WHERE id=?", (container,post["id"]))
         uploaded = meta(f"https://rupload.facebook.com/ig-api-upload/v27.0/{container}",token,video=video.read_bytes())
         if uploaded.get("success") is not True:
@@ -700,5 +845,10 @@ class Instagram:
         else:
             raise ValueError("Meta is still processing the Reel. Check Instagram before retrying.")
         with self.dashboard.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            approvals.gate(db, db.execute("SELECT * FROM ig_posts WHERE id=?", (post["id"],)).fetchone(),
+                           self.account, require_master=require_master)
+            db.execute("UPDATE publication_attempts SET status='PUBLISH_UNCERTAIN',publish_requested_at=CURRENT_TIMESTAMP,"
+                       "updated_at=CURRENT_TIMESTAMP WHERE attempt_id=?", (attempt_id,))
             db.execute("UPDATE ig_posts SET publish_requested=1 WHERE id=?", (post["id"],))
         return numeric_id(meta(f"{self.graph}/{self.account}/media_publish",token,fields={"creation_id":container}))

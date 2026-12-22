@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import './studio.css';
+import {Empty, Status} from './shared.jsx';
 
 const run = (action, payload) => window.__TAURI__.core.invoke('render_packs', {action, payload});
 
@@ -11,36 +11,34 @@ export default function Studio({catalog}) {
   const [result, setResult] = useState(null);
   const [model, setModel] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(null);
 
   useEffect(() => {
     let active = true;
     run('list').then(data => { if (active) setIndex(data); })
-      .catch(error => { if (active) setMessage(String(error)); });
+      .catch(error => { if (active) setMessage({message: String(error), error: true}); });
     return () => { active = false; };
   }, []);
 
   async function perform(action) {
     setBusy(true);
-    setMessage('');
+    setMessage(null);
     try { await action(); }
-    catch (error) { setMessage(String(error)); }
+    catch (error) { setMessage({message: String(error), error: true}); }
     finally { setBusy(false); }
   }
 
-  return <main className="studio">
-    <h1>{catalog ? 'Render Packs' : 'Content Studio'}</h1>
+  return <>
+    <Status feedback={message} busy={busy}/>
     {!catalog && <>
       <section className="card">
-        <label htmlFor="creative-brief">Creative brief</label>
-        <textarea id="creative-brief" rows="3" maxLength="8000" value={brief} onChange={e => setBrief(e.target.value)}/>
+        <label>Creative brief<textarea rows="3" maxLength="8000" value={brief} onChange={e => setBrief(e.target.value)}/></label>
         <button disabled={busy || !brief.trim()} onClick={() => perform(async () =>
           setPlan(JSON.stringify(await run('plan', {brief}), null, 2)))}>Generate scene plan</button>
       </section>
       <section className="card">
-        <label htmlFor="scene-plan">Scene plan JSON</label>
-        <textarea id="scene-plan" rows="10" value={plan} onChange={e => setPlan(e.target.value)}/>
-        <fieldset><legend>Video models</legend>{index.models.map(id =>
+        <label>Scene plan JSON<textarea rows="10" value={plan} onChange={e => setPlan(e.target.value)}/></label>
+        <fieldset className="actions"><legend>Video models</legend>{index.models.map(id =>
           <label key={id}><input type="checkbox" checked={selected.includes(id)} onChange={() =>
             setSelected(previous => previous.includes(id) ? previous.filter(item => item !== id) : [...previous, id])}/>{id}</label>)}</fieldset>
         <button disabled={busy || !plan.trim() || !selected.length} onClick={() => perform(async () => {
@@ -61,11 +59,11 @@ export default function Studio({catalog}) {
         {model && <><pre>{result.prompts[model]}</pre><button disabled={busy} onClick={() =>
           perform(async () => {
             await navigator.clipboard.writeText(result.prompts[model]);
-            setMessage('Prompt copied.');
+            setMessage({message: 'Prompt copied.'});
           })}>Copy prompt</button></>}
       </section>}
     </>}
-    {catalog && (index.packs.length === 0 ? <p>No Render Packs yet.</p> : index.packs.map(pack =>
+    {catalog && (index.packs.length === 0 ? <section className="card"><Empty title="No Render Packs to display"><a href="#studio">Create a Render Pack ↗</a></Empty></section> : index.packs.map(pack =>
       <section className="card" key={pack.pack_id}>
         <h2>{pack.pack_id}</h2><p className="pack-path">{pack.pack_path}</p>
         <p>{JSON.parse(pack.models_json).join(' · ')}</p>
@@ -75,7 +73,5 @@ export default function Studio({catalog}) {
         }}><option value="" disabled>Unrated</option>
           {[1,2,3,4,5].map(score => <option key={score} value={score}>{score} / 5</option>)}</select></label>
       </section>))}
-    {busy && <p role="status">Working…</p>}
-    {message && <p role="status">{message}</p>}
-  </main>;
+  </>;
 }

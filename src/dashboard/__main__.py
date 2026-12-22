@@ -17,20 +17,26 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from ..instance import default_database, identity, is_default_database
+from ..utils import PROJECT_ROOT
 from .providers import publishers
 from ..desktop import DATABASE, DEFAULT_PORT, desktop_files, instance_id, set_autostart
-from .cleanup_review import CleanupReview
+from .browser_manager import BrowserManager
 from .credentials import Credentials
-from .friend_schedule import CleanupSchedule
 from .facebook_pages import FacebookPages
 from .jobs import Jobs
-from . import telemetry
+from . import approvals, telemetry
 from .lifecycle import Lifecycle
 from .lifecycle.notify import Notifier
 from .instagram import Instagram
 from .post_schedule import parse_pkt, pkt_time
 
 STATIC = Path(__file__).parent
+REACT_BUILD = PROJECT_ROOT / "desktop-tauri" / "dist"
+REACT_ASSET_TYPES = {
+    "js": "text/javascript; charset=utf-8",
+    "css": "text/css; charset=utf-8",
+    "webp": "image/webp",
+}
 PROFILE = "https://www.facebook.com/me/"
 INFERENCE_URL = "https://opencode.ai/inference/openai/v1/chat/completions"
 MAX_POST = 4000
@@ -110,18 +116,18 @@ class Dashboard:
                     destination TEXT, destination_label TEXT, post_url TEXT, planned_at REAL
                 );
             """)
-            db.execute("INSERT OR IGNORE INTO settings VALUES (1, 0, ?, ?, '')", (
+            db.execute("INSERT OR IGNORE INTO settings(id,hours,brief,last_attempt,error) VALUES (1, 0, ?, ?, '')", (
                 "I help US owner-operators with load searches, rate negotiation, and lane planning.",
                 time.time(),
             ))
             if "planned_at" not in {row[1] for row in db.execute("PRAGMA table_info(drafts)")}:
                 db.execute("ALTER TABLE drafts ADD COLUMN planned_at REAL")
-        self.cleanup = CleanupReview(self)
-        self.friend_schedule = CleanupSchedule(self, "friends")
-        self.group_schedule = CleanupSchedule(self, "groups")
+        self.browser_manager = BrowserManager(path.parent)
         self.publishers = publishers(self)
         self.instagram = self.publishers["instagram"]
         self.pages = self.publishers["facebook-page"]
+        with self.connect() as db:
+            approvals.migrate(db)
 
     @property
     def provider(self):
@@ -151,6 +157,7 @@ class Dashboard:
                 "groups": [dict(row) for row in db.execute("SELECT * FROM groups ORDER BY name")],
                 "drafts": drafts,
                 "settings": dict(db.execute("SELECT * FROM settings").fetchone()),
+                "held_publish_jobs": db.execute("SELECT count(*) FROM jobs WHERE state='paused_by_operator'").fetchone()[0],
                 "configured": bool(self.key),
                 "verified": self.ai_verified,
                 "provider": self.provider,
@@ -173,11 +180,13 @@ class Dashboard:
         name = required_text(data, "name", 120)
         url = facebook_url(required_text(data, "url", 500), group=True)
         rules = required_text(data, "rules", 1500)
+        audience = required_text(data, "audience", 500, optional=True)
+        tone = required_text(data, "tone", 200, optional=True) or "Conversational and helpful"
         with self.connect() as db:
             db.execute("""
-                INSERT INTO groups (name, url, rules) VALUES (?, ?, ?)
-                ON CONFLICT (url) DO UPDATE SET name=excluded.name, rules=excluded.rules
-            """, (name, url, rules))
+                INSERT INTO groups (name, url, rules, audience, tone) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (url) DO UPDATE SET name=excluded.name, rules=excluded.rules, audience=excluded.audience, tone=excluded.tone
+            """, (name, url, rules, audience, tone))
 
     def add_draft(self, data, suggestion=None, reason="", source_topic=None):
         topic = required_text(data, "topic", 140)
@@ -257,6 +266,18 @@ class Dashboard:
                 raise ValueError("Unknown draft action.")
             if result.rowcount != 1:
                 raise ValueError("That draft changed. Refresh to see its current status.")
+
+            if action == "published":
+                from .journal import record
+                draft = db.execute("SELECT * FROM drafts WHERE id=?", (draft_id,)).fetchone()
+                if draft["destination"] and "/groups/" in draft["destination"]:
+                    record(db, platform="facebook_group", mode="GUIDED_MANUAL", destination=draft["destination"],
+                           url=draft["post_url"], published_at=time.time(), caption=draft["body"], source=f"group:{draft_id}")
+            if action == "approve":
+                approvals.approve(db, "drafts", draft_id)
+            elif action in ("pending", "published"):
+                from .guided_posts import record_confirmation
+                record_confirmation(db, draft_id, action)
 
     def connect_opencode(self, data):
         candidate = required_text(data, "key", 512)
@@ -544,16 +565,20 @@ class Handler(BaseHTTPRequestHandler):
                 rows = db.execute("SELECT id,kind,state,attempts,max_attempts,next_run_at,updated_at "
                                   "FROM jobs ORDER BY updated_at DESC,id DESC LIMIT 200")
                 return self.reply(200, {"jobs": [dict(row) for row in rows]})
+        if self.path == "/api/journal":
+            with self.server.dashboard.connect() as db:
+                entries = [dict(row) for row in db.execute("SELECT * FROM post_journal ORDER BY journal_id DESC")]
+                audits = [dict(row) for row in db.execute("SELECT * FROM dry_run_audit ORDER BY id DESC LIMIT 100")]
+            return self.reply(200, {"entries": entries, "dry_runs": audits})
+        if self.path == "/api/content-lab":
+            from .content_lab import ContentLab
+            return self.reply(200, ContentLab(self.server.dashboard).index())
+        if self.path == "/api/browser/status":
+            return self.reply(200, self.server.dashboard.browser_manager.status())
         if self.path == "/api/state":
             return self.reply(200, self.server.dashboard.snapshot())
         if self.path == "/api/desktop":
             return self.reply(200, self.server.dashboard.desktop_state())
-        if self.path == "/api/cleanup/timer":
-            return self.reply(200, self.server.dashboard.friend_schedule.snapshot())
-        if self.path == "/api/cleanup/timer/groups":
-            return self.reply(200, self.server.dashboard.group_schedule.snapshot())
-        if self.path in ("/api/cleanup/friends", "/api/cleanup/groups"):
-            return self.reply(200, self.server.dashboard.cleanup.snapshot(self.path.rsplit("/", 1)[1]))
         if self.path == "/api/instagram":
             return self.reply(200, self.server.dashboard.instagram.snapshot())
         if match := re.fullmatch(r"/api/instagram/video/(\d{1,15})", self.path):
@@ -561,8 +586,19 @@ class Handler(BaseHTTPRequestHandler):
             if video:
                 return self.send(200, video.read_bytes(), "video/mp4")
             return self.reply(404, {"error": "The preview is unavailable."})
+        if self.path == "/" and (index := REACT_BUILD / "index.html").is_file():
+            return self.send(200, index.read_bytes(), "text/html; charset=utf-8")
+        if self.path == "/favicon.ico":
+            icon = PROJECT_ROOT / "assets" / "dispatch-desktop.png"
+            if icon.is_file():
+                return self.send(200, icon.read_bytes(), "image/png")
+        if match := re.fullmatch(r"/assets/([a-zA-Z0-9_-]+\.(js|css|webp))", self.path):
+            asset = REACT_BUILD / "assets" / match[1]
+            if asset.is_file():
+                return self.send(200, asset.read_bytes(), REACT_ASSET_TYPES[match[2]])
         assets = {
             "/": ("index.html", "text/html"),
+            "/classic": ("index.html", "text/html"),
             "/app.js": ("app.js", "text/javascript"),
             "/instagram.js": ("instagram.js", "text/javascript"),
             "/style.css": ("style.css", "text/css"),
@@ -595,6 +631,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/lifecycle" and hasattr(self.server, "lifecycle"):
                 return self.reply(200, self.server.lifecycle.control(data.get("action")))
             dashboard = self.server.dashboard
+            if self.path == "/api/content-lab":
+                from .content_lab import ContentLab
+                return self.reply(200, ContentLab(dashboard).act(data))
             if self.path in ("/api/packs/plan", "/api/packs/export", "/api/packs/rate"):
                 from .prompt_compiler.packs import Packs
 
@@ -602,17 +641,33 @@ class Handler(BaseHTTPRequestHandler):
                 action = {"/api/packs/plan": packs.plan, "/api/packs/export": packs.export,
                           "/api/packs/rate": packs.rate}[self.path]
                 return self.reply(200, action(data))
-            if self.path in ("/api/cleanup/timer", "/api/cleanup/timer/groups") and data.get("action") == "run_now":
-                raise ValueError("Review and remove friends or leave groups manually in Facebook.")
+            if self.path == "/api/facebook/guided-post/prepare":
+                from .guided_posts import prepare
+                return self.reply(200, prepare(dashboard, data))
+            if self.path == "/api/dry-run":
+                enabled = data.get("enabled")
+                if type(enabled) is not bool:
+                    raise ValueError("Choose a dry-run state.")
+                with dashboard.connect() as db:
+                    db.execute("UPDATE settings SET dry_run_mode=? WHERE id=1", (enabled,))
+                    if not enabled:
+                        db.execute("UPDATE jobs SET state='queued',last_error=NULL,attempts=0 WHERE kind='instagram-publishing' AND state='done' AND last_error='DRY_RUN'")
+                return self.reply(200, {"enabled": enabled})
+            if self.path == "/api/automation":
+                enabled = data.get("enabled")
+                if type(enabled) is not bool:
+                    raise ValueError("Choose an automation state.")
+                with dashboard.connect() as db:
+                    db.execute("UPDATE settings SET automation_master=? WHERE id=1", (enabled,))
+                return self.reply(200, {"enabled": enabled})
             actions = {
                 "/api/facebook/page": dashboard.pages.connect,
                 "/api/groups": dashboard.group, "/api/settings": dashboard.settings, "/api/drafts": dashboard.add_draft,
-                "/api/cleanup/scan": dashboard.cleanup.scan, "/api/cleanup/keep": dashboard.cleanup.keep,
-                "/api/cleanup/timer": dashboard.friend_schedule.configure,
-                "/api/cleanup/timer/groups": dashboard.group_schedule.configure,
                 "/api/opencode/key": dashboard.connect_opencode,
                 "/api/desktop": dashboard.desktop_settings,
             }
+            if self.path == "/api/browser/open":
+                return self.reply(200, dashboard.browser_manager.open(data.get("platform"), data.get("url")))
             instagram_actions = {
                 "/api/instagram/connect": instagram.connect, "/api/instagram/ideas": instagram.ideas,
                 "/api/instagram/draft": instagram.draft, "/api/instagram/sample": instagram.sample,
@@ -627,7 +682,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, result or {"ok": True})
             if instagram_post := re.fullmatch(r"/api/instagram/post/(\d{1,15})", self.path):
                 if data.get("action") == "publish":
-                    instagram.publish(int(instagram_post[1]))
+                    outcome = instagram.publish(int(instagram_post[1]))
+                    if outcome and outcome.get("dry_run"):
+                        return self.reply(200, outcome)
                 else:
                     instagram.edit(int(instagram_post[1]), data)
                 return self.reply(200, {"ok": True})
@@ -686,6 +743,7 @@ def main():
         finally:
             lifecycle.control("drain")
             lifecycle.notifier.send("STOPPING=1\nSTATUS=Draining Dispatch scheduler")
+            dashboard.browser_manager.close()
             worker.join(timeout=18)
 
 

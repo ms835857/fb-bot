@@ -1,4 +1,5 @@
 import React, {useEffect, useState} from 'react';
+import {Badge, Empty, Panel, Status, readable} from './shared.jsx';
 
 const request = (action, payload = {}) =>
   window.__TAURI__.core.invoke('instagram_workflow', {action, payload});
@@ -25,8 +26,8 @@ export default function Publishing({screen}) {
     finally { setBusy(false); }
   }
   const posts = data?.posts ?? [];
-  return <main><header><div className="brand">Instagram</div><h1>{screen}</h1></header>
-    {error && <p role="alert">{error}</p>}
+  return <>
+    <Status error={error} busy={busy}/>
     {!data && !error && <p role="status">Loading Instagram workflow…</p>}
     {data && screen === 'Connections' && <section className="card">
       <h2>Instagram publishing</h2>
@@ -61,19 +62,28 @@ export default function Publishing({screen}) {
         </form>
       </section>)}
     {data && screen === 'Insights' && posts.filter(post => post.state === 'published').map(post =>
-      <section className="card" key={post.id}><h2>{post.topic}</h2>
-        <dl>{metrics.map(metric => <div key={metric}><dt>{metric}</dt><dd title={post.insights.reason_if_missing?.[metric]}>{post.insights[metric] ?? 'Unavailable'}</dd></div>)}</dl>
+      <Panel title={post.topic} key={post.id} action={<Badge tone="good">Published</Badge>}>
+        <dl className="system-rows">{metrics.map(metric => <div key={metric}><dt>{metric}</dt><dd title={post.insights.reason_if_missing?.[metric]}>{post.insights[metric] ?? 'Unavailable'}</dd></div>)}</dl>
         {post.insights.updated_pkt && <p>Updated {post.insights.updated_pkt}</p>}
         <button disabled={busy || !data.connected} onClick={() => act('insights', {id: post.id})}>Refresh Insights</button>
-      </section>)}
+      </Panel>)}
     {data && screen === 'Approvals' && !posts.some(post => ['draft', 'approved', 'review'].includes(post.state)) && <p>No Reels to review.</p>}
-    {data && screen === 'Insights' && !posts.some(post => post.state === 'published') && <p>Insights appear after publication.</p>}
-  </main>;
+    {data && screen === 'Insights' && !posts.some(post => post.state === 'published') && <Panel><Empty title="No Reel metrics yet">Insights appear after publication.</Empty></Panel>}
+  </>;
 }
 
 function dayKey(date) { return date.toISOString().slice(0, 10); }
 function offset(date, days) { return new Date(date.getTime() + days * 86400000); }
-const pktToday = () => new Date(new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Karachi'}).format(new Date()) + 'T00:00:00Z');
+function pktToday() {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone: 'Asia/Karachi', year: 'numeric', month: 'numeric', day: 'numeric',
+  }).formatToParts(new Date());
+  const date = Object.fromEntries(parts.map(({type, value}) => [type, Number(value)]));
+  return new Date(Date.UTC(date.year, date.month - 1, date.day));
+}
+
+const calendarDay = new Intl.DateTimeFormat('en', {timeZone: 'UTC', weekday: 'short', day: 'numeric'});
+const calendarMonth = new Intl.DateTimeFormat('en', {timeZone: 'UTC', month: 'long', year: 'numeric'});
 
 function Calendar({data, busy, act}) {
   const [view, setView] = useState('week');
@@ -92,16 +102,16 @@ function Calendar({data, busy, act}) {
       : new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() + direction, 1)));
   }
   return <section className="card calendar">
-    <h2>Publishing calendar</h2>
-    <button disabled={busy || !data.connected} onClick={() => act('wake', {awake: !data.awake})}>
-      {data.awake ? 'Put scheduler to sleep' : 'Wake scheduler'}
-    </button>
-    <nav aria-label="Calendar controls">
-      {['week', 'month'].map(name => <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name}</button>)}
-      <button onClick={() => shift(-1)}>Previous</button><button onClick={() => shift(1)}>Next</button>
+    <div className="panel-heading"><div><h2>{calendarMonth.format(first)}</h2><p>Pakistan time (PKT)</p></div>
+      <button disabled={busy || !data.connected} onClick={() => act('wake', {awake: !data.awake})}>
+        {data.awake ? 'Put scheduler to sleep' : 'Wake scheduler'}
+      </button>
+    </div>
+    <nav className="actions" aria-label="Calendar controls">
+      {['week', 'month'].map(name => <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name === 'week' ? 'Week' : 'Month'}</button>)}
+      <button onClick={() => shift(-1)}>Previous</button><button onClick={() => setAnchor(pktToday())}>Today</button><button onClick={() => shift(1)}>Next</button>
     </nav>
-    <p>Dates in PKT · {dayKey(first)}</p>
-    <div className="calendar-grid">{days.map(day => {
+    <div className="calendar-scroll" tabIndex="0" aria-label="Calendar dates"><div className="calendar-grid">{days.map(day => {
       const date = dayKey(day);
       const entries = pending.filter(post => time(post)?.startsWith(date));
       return <section key={date} aria-label={date}
@@ -113,19 +123,19 @@ function Calendar({data, busy, act}) {
           }
           setDragged(null);
         }}>
-        <strong>{date.slice(5)}</strong>
+        <strong>{calendarDay.format(day)}</strong>
         {entries.map(post => <p key={postKey(post)} draggable={manual(post) && !busy}
           onDragStart={event => { event.dataTransfer.setData('text/plain', String(post.id)); setDragged(post); }}
           onDragEnd={() => setDragged(null)}>{time(post).slice(11)} {post.topic}</p>)}
         {entries.length > 1 && <small>Multiple posts on this date</small>}
       </section>;
-    })}</div>
+    })}</div></div>
     <h3>Publishing queue</h3>
     {pending.length === 0 && <p>No pending posts.</p>}
     {pending.map(post => <article key={postKey(post)}>
-      <h4>{post.topic}</h4><p>{post.caption}</p>
+      <h4>{post.topic}</h4><p className="post-body">{post.caption}</p>
       {post.delivery === 'page' && <p>Facebook Page · {post.destination_label}</p>}
-      <p>{post.state} · {time(post) ? time(post) + ' PKT' : 'Unscheduled'}
+      <p>{readable(post.state)} · {time(post) ? time(post) + ' PKT' : 'Unscheduled'}
         {post.scheduled_us && ' · ' + post.scheduled_us}
         {post.planned_at && !post.scheduled_us && ' · ' + new Intl.DateTimeFormat('en-US', {
           timeZone: data.settings.timezone, dateStyle: 'medium', timeStyle: 'short'

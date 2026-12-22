@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from . import approvals
 from .instagram import daily_slot
 
 
@@ -21,16 +22,14 @@ class Jobs:
                 raise RuntimeError("Dispatch requires SQLite WAL support.")
             sql = Path(__file__).with_name("migrations") / "0002_jobs.sql"
             db.executescript("BEGIN IMMEDIATE;\n" + sql.read_text() + "\nCOMMIT;")
+            db.execute("UPDATE jobs SET state='cancelled',updated_at=unixepoch() "
+                       "WHERE kind IN ('friends','groups') AND state NOT IN ('done','cancelled','failed')")
 
     def due(self, db, now):
         settings = db.execute("SELECT * FROM settings").fetchone()
         slot = settings["last_attempt"] + settings["hours"] * 3600
         if self.app.key and settings["hours"] and slot <= now:
             yield "post-drafts", slot, {"brief": settings["brief"]}
-        for kind, timer in (("friends", "friend_schedule"), ("groups", "group_schedule")):
-            row = db.execute(f"SELECT next_run FROM {timer} WHERE state='active'").fetchone()
-            if row and row[0] is not None and row[0] <= now:
-                yield kind, row[0], {}
         ig = self.app.instagram
         if ig.awake and ig.token:
             for delay in (3600, 86400, 604800):
@@ -44,7 +43,7 @@ class Jobs:
             clock = datetime.strptime(settings["post_at"], "%H:%M").time()
             slot = daily_slot(day, clock, zone).timestamp()
             if slot <= now and settings["last_day"] != day.isoformat():
-                post = db.execute("SELECT id,caption,media,audio_id,audio_volume FROM ig_posts "
+                post = db.execute("SELECT id,caption,media,audio_id,audio_volume,approved_at,approved_payload_hash FROM ig_posts "
                                   "WHERE state='approved' AND delivery='api' ORDER BY id LIMIT 1").fetchone()
                 if post:
                     yield "instagram-publishing", slot, dict(post)
@@ -67,10 +66,14 @@ class Jobs:
                 db.execute("""INSERT INTO jobs(kind,payload_json,state,next_run_at,idempotency_key,created_at,updated_at)
                            VALUES(?,?,?,?,?,?,?) ON CONFLICT(idempotency_key) DO NOTHING""",
                            (kind, json.dumps(payload), state, slot, self.identity(kind, slot, payload), now, now))
+            enabled = db.execute("SELECT automation_master FROM settings").fetchone()[0]
+            before, after = ("paused_by_operator", "queued") if enabled else ("queued", "paused_by_operator")
+            db.execute("UPDATE jobs SET state=?,updated_at=? WHERE kind='instagram-publishing' AND state=?",
+                       (after, now, before))
             return db.execute("""UPDATE jobs SET state='claimed',attempts=attempts+1,fence=?,lease_until=?,
                               updated_at=? WHERE id=(SELECT id FROM jobs WHERE state='queued' AND next_run_at<=?
-                              ORDER BY next_run_at,id LIMIT 1) RETURNING *""",
-                              (uuid4().hex, now+90, now, now)).fetchone()
+                              AND (kind!='instagram-insights' OR ?) ORDER BY next_run_at,id LIMIT 1) RETURNING *""",
+                              (uuid4().hex, now+90, now, now, bool(self.app.instagram.awake and self.app.instagram.token))).fetchone()
 
     def transition(self, db, job, before, after, error=None):
         now = time.time()
@@ -84,6 +87,19 @@ class Jobs:
         with self.app.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             now = time.time()
+            if kind == "instagram-publishing" and not db.execute("SELECT automation_master FROM settings").fetchone()[0]:
+                self.transition(db, job, "claimed", "paused_by_operator")
+                return
+            if kind == "instagram-publishing":
+                payload = json.loads(job["payload_json"])
+                post = db.execute("SELECT * FROM ig_posts WHERE id=?", (payload["id"],)).fetchone()
+                if post and post["state"] == "approved":
+                    try:
+                        approvals.gate(db, post, self.app.instagram.account)
+                    except ValueError as exc:
+                        self.transition(db, job, "claimed", "needs_review", str(exc))
+                        db.execute("UPDATE ig_posts SET state='draft',result=? WHERE id=?", (str(exc), post["id"]))
+                        return
             active = any(self.identity(k,s,p)==job["idempotency_key"] for k,s,p in self.due(db, now))
             if not active:
                 self.transition(db, job, 'claimed', 'cancelled')
@@ -92,12 +108,6 @@ class Jobs:
                 self.transition(db, job, 'claimed', 'missed')
                 return
             if not self.transition(db, job, 'claimed', 'executing'):
-                return
-            if kind in ('friends', 'groups'):
-                timer = 'friend_schedule' if kind=='friends' else 'group_schedule'
-                db.execute(f"UPDATE {timer} SET state='paused',next_run=NULL,note=?",
-                           ("Scheduled cleanup is ready for manual review.",))
-                self.transition(db, job, 'executing', 'needs_review')
                 return
 
         finished = threading.Event()
@@ -112,15 +122,17 @@ class Jobs:
                 self.app.instagram.refresh_insights(json.loads(job['payload_json']))
             elif kind == 'instagram-publishing':
                 post = json.loads(job["payload_json"])
-                self.app.instagram.publish(post["id"], scheduled=True, expected=post)
+                outcome = self.app.instagram.publish(post["id"], scheduled=True, expected=post, job_id=job["id"])
                 with self.app.connect() as db:
                     result = db.execute("SELECT state FROM ig_posts WHERE id=?", (post["id"],)).fetchone()
-                state = {'published':'done','review':'needs_review','approved':'queued'}.get(result[0] if result else '', 'cancelled')
+                if outcome and outcome.get('dry_run'):
+                    error = 'DRY_RUN'
+                state = 'done' if outcome and outcome.get('dry_run') else {'published':'done','review':'needs_review','approved':'queued'}.get(result[0] if result else '', 'cancelled')
             else:
                 raise ValueError("Unknown job kind")
         except Exception as exc:
             state = 'needs_review' if kind == 'instagram-publishing' else 'failed'
-            error = type(exc).__name__
+            error = str(exc) if str(exc) == "APPROVAL_HASH_MISMATCH" else type(exc).__name__
         finally:
             finished.set()
             heartbeat.join()

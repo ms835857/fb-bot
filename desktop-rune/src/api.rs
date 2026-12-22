@@ -106,19 +106,10 @@ impl Client {
         Ok(Value::Null)
     }
 
-    pub fn snapshot(&self, kind: &str) -> Result<Snapshot> {
+    pub fn snapshot(&self) -> Result<Snapshot> {
         Ok(Snapshot {
             facebook: self.request("/api/state", None)?,
             instagram: self.request("/api/instagram", None)?,
-            cleanup: self.request(&format!("/api/cleanup/{kind}"), None)?,
-            timer: self.request(
-                if kind == "groups" {
-                    "/api/cleanup/timer/groups"
-                } else {
-                    "/api/cleanup/timer"
-                },
-                None,
-            )?,
             desktop: self.request("/api/desktop", None)?,
         })
     }
@@ -128,7 +119,5 @@ impl Client {
 pub struct Snapshot {
     pub facebook: Value,
     pub instagram: Value,
-    pub cleanup: Value,
-    pub timer: Value,
     pub desktop: Value,
 }

@@ -23,8 +23,6 @@ enum View {
     Drafts,
     FacebookSchedule,
     Groups,
-    Cleanup,
-    GroupCleanup,
     Settings,
     AutomationSettings,
     Instagram,
@@ -60,7 +58,6 @@ enum Effect {
 struct Response {
     outcome: api::Result<Value>,
     snapshot: api::Result<Snapshot>,
-    kind: &'static str,
     message: &'static str,
     effect: Effect,
 }
@@ -75,8 +72,6 @@ struct State {
     task: &'static str,
     notice: String,
     error: bool,
-    cleanup_kind: &'static str,
-    cleanup_confirm: Option<&'static str>,
     refresh_at: Instant,
     facebook_ideas: Vec<Value>,
     instagram_ideas: Vec<Value>,
@@ -104,8 +99,6 @@ impl Default for State {
             task: "",
             notice: String::new(),
             error: false,
-            cleanup_kind: "friends",
-            cleanup_confirm: None,
             refresh_at: Instant::now() + Duration::from_secs(15),
             facebook_ideas: Vec::new(),
             instagram_ideas: Vec::new(),
@@ -137,19 +130,6 @@ impl State {
         if self.view != view {
             self.view = view;
             self.form_menu = None;
-            self.cleanup_confirm = None;
-            let kind = match view {
-                View::Cleanup => "friends",
-                View::GroupCleanup => "groups",
-                _ => self.cleanup_kind,
-            };
-            if kind != self.cleanup_kind {
-                self.cleanup_kind = kind;
-                self.values.remove("cleanup-filter");
-                self.data.cleanup = Value::Null;
-                self.data.timer = Value::Null;
-                self.refresh();
-            }
             tx.animated();
             tx.scroll_to_instant("workspace-scroll", 0.0, 0.0);
         }
@@ -200,7 +180,6 @@ impl State {
         self.busy = true;
         self.task = if actions.is_empty() { "" } else { "Working…" };
         let origin = self.origin.clone();
-        let kind = self.cleanup_kind;
         self.request.request((), move |_| {
             let api = Client::new(origin);
             let outcome = actions
@@ -210,10 +189,9 @@ impl State {
                 });
             Response {
                 outcome,
-                snapshot: api.snapshot(kind),
+                snapshot: api.snapshot(),
                 message,
                 effect,
-                kind,
             }
         });
     }
@@ -318,12 +296,7 @@ impl State {
                 }
             }
             match answer.snapshot {
-                Ok(mut data) => {
-                    if answer.kind != self.cleanup_kind {
-                        data.cleanup = std::mem::take(&mut self.data.cleanup);
-                        data.timer = std::mem::take(&mut self.data.timer);
-                        self.refresh_at = Instant::now();
-                    }
+                Ok(data) => {
                     self.data = data;
                     if loading_only && self.notice == "Could not refresh the workspace." {
                         self.notice.clear();
@@ -442,7 +415,7 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
     } else {
         let community = matches!(
             state.view,
-            View::Groups | View::Cleanup | View::GroupCleanup
+            View::Groups
         );
         let settings = matches!(state.view, View::Settings | View::AutomationSettings);
         let top = row().gap(3.0).flex_wrap().children(
@@ -462,8 +435,6 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
         let sections: &[(&str, &str, View)] = if community {
             &[
                 ("Posting groups", "Groups", View::Groups),
-                ("Friends cleanup", "Cleanup", View::Cleanup),
-                ("Groups cleanup", "GroupCleanup", View::GroupCleanup),
             ]
         } else if settings {
             &[
@@ -505,7 +476,6 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
         View::Drafts => facebook::drafts(state),
         View::FacebookSchedule => facebook::schedule(state),
         View::Groups => facebook::groups(state),
-        View::Cleanup | View::GroupCleanup => facebook::cleanup(state),
         View::Settings => facebook::settings(state),
         View::AutomationSettings => facebook::automation(state),
         View::Instagram => instagram::workspace(state),
@@ -608,7 +578,6 @@ fn main() {
             state.view = View::InstagramSchedule
         }),
         ("settings", |state| state.view = View::Settings),
-        ("cleanup", |state| state.view = View::Cleanup),
         ("groups", |state| state.view = View::Groups),
     ];
     let app = App::new(spec);

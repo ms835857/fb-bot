@@ -44,6 +44,7 @@ class ScenePlan(BaseModel):
     caption: str = Field(max_length=2200)
     hashtags: list[str] = Field(max_length=12)
     cover_text: str = Field(max_length=60)
+    first_comment: str = Field(default="", max_length=2200)
     music_note: str
     ai_label_required: bool = False
 

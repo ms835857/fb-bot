@@ -1,7 +1,7 @@
-# Dispatch Desktop shell
+# Dispatch Desktop React workspace
 
-This Linux Tauri 2 scaffold uses the systemd user service to supervise the Python backend. Start and stop the service from the tray. Stop signals the backend with SIGTERM, which lets the scheduler finish its active job within the service timeout. The login controls enable or disable the backend at login. Closing the shell window hides it in the tray.
+Run the usual local Python dashboard, then use `npm ci` and `npm run dev` in this directory for frontend development. Vite proxies the existing local API at port 8765. You can set `DISPATCH_DEV_ORIGIN` to use a dashboard on a different local port, such as an isolated test database.
 
-From the repository root, generate the user unit with `python3 deploy/install-service.py`. The installer registers the unit without starting or enabling it. Close any standalone Dispatch backend on port 8765 before starting the user service so the two launchers do not contend for the port or database. After a drive remount under a different name, rerun the installer from the mounted project.
+Run `npm run build` to produce `dist/`. The Python dashboard serves that build at its root URL. On Linux, `python -m src.desktop` opens the full React workspace in a Chromium app window. Start it through the repository virtual environment.
 
-With Rust and the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/) installed, run `npm install` and `npm run tauri -- dev` from desktop-tauri. A desktop environment with tray support is required for the menu. The Command Deck polls the local backend and shows scheduler state, CPU and memory, and the next approved Instagram slot in PKT and ET. Gemini quota remains unavailable until quota tracking is connected.
+The optional Tauri wrapper exposes the Command Center, Content Studio, Render Packs, Calendar, Approvals, Insights, and scheduler tools through its existing native bridge. With Rust, the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/), and the local service installed, run `npm run tauri -- dev` for the tray wrapper. The tray manages the systemd user service. Closing the Tauri window hides it in the tray.

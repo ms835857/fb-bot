@@ -144,8 +144,7 @@ def open_native_window(url: str, log_directory: Path) -> None:
                    if (target / mode / "dispatch-desktop").is_file()), None)
     if binary is None:
         raise RuntimeError(
-            "The Rune frontend has not been built. Build desktop-rune/Cargo.toml with Cargo, "
-            "or run Dispatch Desktop with --web to open the browser interface."
+            "The optional Rune frontend has not been built. Build desktop-rune/Cargo.toml with Cargo."
         )
     log = log_directory / "dispatch-rune.log"
     with log.open("ab") as output:
@@ -193,7 +192,10 @@ def main(argv=None) -> int:
     parser.add_argument("--install", action="store_true", help="Add Dispatch Desktop to the desktop application menu.")
     parser.add_argument("--autostart", action="store_true", help="Start the scheduler after desktop sign-in.")
     parser.add_argument("--background", action="store_true", help="Start the backend without opening a window.")
-    parser.add_argument("--web", action="store_true", help="Open the browser interface instead of the Rune window.")
+    frontend = parser.add_mutually_exclusive_group()
+    frontend.add_argument("--web", action="store_true", help="Open the React desktop window (the default).")
+    frontend.add_argument("--classic", action="store_true", help="Open the classic browser dashboard.")
+    frontend.add_argument("--rune", action="store_true", help="Open the optional Rune window.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--db", type=Path)
     args = parser.parse_args(argv)
@@ -206,13 +208,18 @@ def main(argv=None) -> int:
             set_autostart(True)
         database = args.db.resolve() if args.db else default_database(DATABASE)
         url = start_backend(args.port, database)
-        if not args.background and args.web:
-            open_window(url, database.parent / "desktop_browser")
-        elif not args.background:
-            if (PROJECT_ROOT / 'desktop-tauri/dist/index.html').is_file():
+        if not args.background:
+            if args.rune:
+                open_native_window(url, database.parent)
+            elif args.classic:
+                open_window(f"{url}/classic", database.parent / "desktop_browser")
+            elif (PROJECT_ROOT / "desktop-tauri" / "dist" / "index.html").is_file():
                 open_window(url, database.parent / 'workspace-browser')
             else:
-                open_native_window(url, database.parent)
+                raise RuntimeError(
+                    "Build the React workspace with 'npm ci' and 'npm run build' in desktop-tauri, "
+                    "or use --classic to open the classic dashboard."
+                )
         print(f"Dispatch Desktop · {url}")
     except (RuntimeError, OSError) as exc:
         print(exc, file=sys.stderr)

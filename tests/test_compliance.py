@@ -65,12 +65,11 @@ class ComplianceTest(unittest.TestCase):
 
     def test_ambiguous_page_publish_is_reviewed_without_retry(self):
         draft_id = self.dashboard.add_draft({"topic": "Test", "body": "Test body"})
-        with self.dashboard.connect() as db:
-            db.execute("""
-                UPDATE drafts SET status='approved', page_id='123', destination='https://www.facebook.com/123'
-                WHERE id=?
-            """, (draft_id,))
         self.dashboard.pages.connection = {"id": "123", "name": "Test Page", "token": "test-token"}
+        self.dashboard.update_draft(draft_id, {"action": "approve", "body": "Test body",
+                                              "group": 0, "page_id": "123"})
+        with self.dashboard.connect() as db:
+            db.execute("UPDATE settings SET automation_master=1")
         with patch("src.dashboard.facebook_pages.meta", side_effect=ValueError("ambiguous timeout")) as meta:
             with self.assertRaisesRegex(ValueError, "could not confirm the result"):
                 self.dashboard.pages.publish(draft_id, schedule=False)
