@@ -207,3 +207,9 @@ that schedule even while Dispatch is closed.
    [Playwright CLI](https://github.com/microsoft/playwright-cli), which can
    display active sessions for supervision. Revisit other browser projects if
    the pilot reveals a concrete need.
+
+## Project guide
+
+[Project brief](PRD.md) · [Run locally](docs/RUNBOOK.md) · [Architecture](docs/ARCHITECTURE.md) · [Review status](PROJECT_STATUS.md)
+
+![Choose workspace → Review draft → Confirm next step](docs/media/workflow.png)
