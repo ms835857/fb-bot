@@ -213,3 +213,6 @@ that schedule even while Dispatch is closed.
 [Project brief](PRD.md) · [Run locally](docs/RUNBOOK.md) · [Architecture](docs/ARCHITECTURE.md) · [Review status](PROJECT_STATUS.md)
 
 ![Choose workspace → Review draft → Confirm next step](docs/media/workflow.png)
+
+
+For teams connecting content tools and approval steps, see my [workflow automation and API integration guide](https://devhandyman.pages.dev/workflow-automation).
